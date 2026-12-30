@@ -22,10 +22,10 @@ class OverpassRepository(private val api: OverpassApi) {
             [out:json][timeout:25];
             (
               nwr["highway"="speed_camera"](around:140,$aroundPath);
-              nwr["enforcement"="maxspeed"](around:500,$aroundPath);
-              nwr["enforcement"="traffic_signals"](around:500,$aroundPath);
-              nwr["highway"="traffic_signals"](around:500,$aroundPath);
-              nwr["highway"="red_light_camera"](around:500,$aroundPath);
+              nwr["enforcement"="maxspeed"](around:140,$aroundPath);
+              nwr["enforcement"="traffic_signals"](around:140,$aroundPath);
+              nwr["highway"="traffic_signals"](around:140,$aroundPath);
+              nwr["highway"="red_light_camera"](around:140,$aroundPath);
             );
             out center tags;
         """.trimIndent()
