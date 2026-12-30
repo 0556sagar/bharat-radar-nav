@@ -10,6 +10,7 @@ import java.util.Locale
 class NavigationSpeaker(context: Context) : TextToSpeech.OnInitListener {
     private val engine = TextToSpeech(context.applicationContext, this)
     private var ready = false
+    private var enabled = true
     private var preferredLocale = Locale("en", "IN")
     private var useHindi = false
     private var lastBeepAt = 0L
@@ -20,8 +21,16 @@ class NavigationSpeaker(context: Context) : TextToSpeech.OnInitListener {
         if (status != TextToSpeech.SUCCESS) return
         ready = true
         configure(preferredLocale)
-        pendingMessage?.let { engine.speak(it, TextToSpeech.QUEUE_FLUSH, null, "bharat-initial") }
+        if (enabled) pendingMessage?.let { engine.speak(it, TextToSpeech.QUEUE_FLUSH, null, "bharat-initial") }
         pendingMessage = null
+    }
+
+    fun setEnabled(value: Boolean) {
+        enabled = value
+        if (!enabled) {
+            pendingMessage = null
+            if (ready) engine.stop()
+        }
     }
 
     fun setLanguage(language: String) {
@@ -79,13 +88,14 @@ class NavigationSpeaker(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun speak(message: String) {
-        if (message.isBlank()) return
+        if (!enabled || message.isBlank()) return
         val spokenMessage = if (useHindi) hindiPhrase(message) else message
         if (ready) engine.speak(spokenMessage, TextToSpeech.QUEUE_FLUSH, null, "bharat-${System.nanoTime()}")
         else pendingMessage = spokenMessage
     }
 
     fun warningBeep() {
+        if (!enabled) return
         val now = System.currentTimeMillis()
         if (now - lastBeepAt < 2500L) return
         lastBeepAt = now
