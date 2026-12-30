@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 data class NavigationUiState(
     val location: LocationFix? = null,
     val isTracking: Boolean = false,
+    val isNavigationActive: Boolean = false,
     val route: RoutePlan? = null,
     val destination: PlaceResult? = null,
     val searchQuery: String = "",
@@ -183,9 +184,6 @@ class NavigationViewModel(
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
-                route = null,
-                radarPoints = emptyList(),
-                nextStep = null,
                 isRouting = true,
                 errorMessage = null
             )
@@ -196,7 +194,7 @@ class NavigationViewModel(
                     lastAnnouncedThreshold = Int.MAX_VALUE
                     mutableState.value = mutableState.value.copy(
                         route = route,
-                        followLocation = false,
+                        followLocation = true,
                         isRouting = false,
                         remainingDistanceMeters = route.distanceMeters,
                         remainingSeconds = route.durationSeconds,
@@ -208,9 +206,6 @@ class NavigationViewModel(
                 }
                 .onFailure { error ->
                     mutableState.value = mutableState.value.copy(
-                        route = null,
-                        radarPoints = emptyList(),
-                        nextStep = null,
                         isRouting = false,
                         errorMessage = "Could not calculate a driving route: ${friendlyError(error)}"
                     )
@@ -246,7 +241,7 @@ class NavigationViewModel(
             remainingDistanceMeters = remaining,
             remainingSeconds = remainingSeconds
         )
-        if (route != null) updateNextTurn(fix, route.steps)
+        if (route != null && old.isNavigationActive) updateNextTurn(fix, route.steps)
         updateProximityAlert(fix)
 
         if (route == null && old.destination != null && !old.isRouting) {
@@ -271,9 +266,9 @@ class NavigationViewModel(
                     .onSuccess { limit -> mutableState.value = mutableState.value.copy(speedLimitKmh = limit) }
             }
         }
-        if (route != null && old.destination != null && now - lastOffRouteRecalculationAt > 45_000L) {
+        if (route != null && old.destination != null && old.isNavigationActive && now - lastOffRouteRecalculationAt > 15_000L) {
             val offRouteDistance = NavigationMath.distanceToPolyline(fix.coordinate, route.coordinates)
-            if (offRouteDistance > 100.0) {
+            if (offRouteDistance > 65.0) {
                 lastOffRouteRecalculationAt = now
                 calculateRoute(fix.coordinate, old.destination)
             }
@@ -447,6 +442,37 @@ class NavigationViewModel(
                 .onSuccess { pois -> mutableState.value = mutableState.value.copy(nearbyPois = pois) }
                 .onFailure { mutableState.value = mutableState.value.copy(errorMessage = "Nearby places are temporarily unavailable") }
         }
+    }
+
+    fun startNavigation() {
+        val state = mutableState.value
+        val route = state.route
+        if (route == null) {
+            mutableState.value = state.copy(errorMessage = "Select a destination and wait for the route first.")
+            return
+        }
+        nextStepIndex = 0
+        lastAnnouncedStepIndex = -1
+        lastAnnouncedThreshold = Int.MAX_VALUE
+        mutableState.value = state.copy(
+            isNavigationActive = true,
+            followLocation = true,
+            errorMessage = null,
+            nextStep = route.steps.firstOrNull()
+        )
+        state.location?.let { updateNextTurn(it, route.steps) }
+    }
+
+    fun stopNavigation() {
+        mutableState.value = mutableState.value.copy(
+            isNavigationActive = false,
+            nextStep = null,
+            nextStepDistanceMeters = 0.0,
+            activeAlert = null,
+            voiceMessage = null
+        )
+        lastAlertId = null
+        lastAlertThreshold = Int.MAX_VALUE
     }
 
     fun changeTheme(theme: MapTheme) {
