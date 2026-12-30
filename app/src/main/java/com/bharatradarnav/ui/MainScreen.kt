@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -160,7 +161,7 @@ fun MainScreen(viewModel: NavigationViewModel) {
             )
 
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SearchPanel(
@@ -226,7 +227,7 @@ fun MainScreen(viewModel: NavigationViewModel) {
             }
 
             Column(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 PoiChipRow(onSelect = viewModel::loadNearby, selected = ui.selectedPoiCategory)
@@ -489,21 +490,24 @@ private fun DashboardPanel(
                     Text(if (ui.route == null) "ETA —" else "ETA ${etaText(ui.remainingSeconds)}", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    when {
-                        ui.isRouting -> "Calculating route…"
-                        ui.route != null -> "Route active · ${ui.radarPoints.size} mapped radar points"
-                        else -> "Live GPS and speed monitor"
-                    },
-                    color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 10.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = onVoiceToggle) {
-                    Text(if (voiceEnabled) "Voice guidance ON" else "Voice guidance OFF", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+            Text(
+                when {
+                    ui.isRouting -> "Calculating route…"
+                    ui.route != null -> "Route ready · ${ui.radarPoints.size} radar points"
+                    else -> "Live GPS and speed monitor"
+                },
+                color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 10.sp
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(onClick = onVoiceToggle, modifier = Modifier.weight(1f)) {
+                    Text(if (voiceEnabled) "Voice guidance: ON" else "Voice guidance: OFF", fontSize = 11.sp)
                 }
-                Button(onClick = onStartTracking) {
+                Button(onClick = onStartTracking, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
                     Text(if (ui.isTracking) "Stop GPS" else "Start GPS")
