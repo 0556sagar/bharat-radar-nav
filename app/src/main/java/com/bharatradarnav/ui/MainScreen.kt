@@ -2,6 +2,10 @@ package com.bharatradarnav.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.ClipboardManager
+import android.content.ClipData
+import android.content.Intent
+import android.widget.Toast
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -101,6 +105,9 @@ fun MainScreen(viewModel: NavigationViewModel) {
     }
     var showReportDialog by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showRadarLayer by remember { mutableStateOf(true) }
+    var showReportsLayer by remember { mutableStateOf(true) }
+    var showPoiLayer by remember { mutableStateOf(true) }
     var hindiVoice by remember { mutableStateOf(false) }
     var voiceGuidanceEnabled by remember {
         mutableStateOf(context.getSharedPreferences("bharat-nav-settings", 0).getBoolean("voice_guidance_enabled", true))
@@ -143,7 +150,7 @@ fun MainScreen(viewModel: NavigationViewModel) {
                 location = ui.location,
                 route = ui.route,
                 nearbyPois = ui.nearbyPois,
-                radarPoints = ui.radarPoints + ui.reports.filter { it.active }.map { report ->
+                radarPoints = (if (showRadarLayer) ui.radarPoints else emptyList()) + (if (showReportsLayer) ui.reports.filter { it.active }.map { report ->
                     RadarPoint(
                         id = "local-${report.id}",
                         coordinate = report.coordinate,
@@ -154,7 +161,7 @@ fun MainScreen(viewModel: NavigationViewModel) {
                         },
                         label = report.type.title
                     )
-                },
+                } else emptyList()),
                 mapTheme = ui.mapTheme,
                 followLocation = ui.followLocation,
                 modifier = Modifier.fillMaxSize()
@@ -227,11 +234,16 @@ fun MainScreen(viewModel: NavigationViewModel) {
             }
 
             Column(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AssistChip(onClick = { showRadarLayer = !showRadarLayer }, label = { Text(if (showRadarLayer) "📷 Cameras ON" else "📷 Cameras OFF") })
+                    AssistChip(onClick = { showReportsLayer = !showReportsLayer }, label = { Text(if (showReportsLayer) "⚠ Reports ON" else "⚠ Reports OFF") })
+                    AssistChip(onClick = { showPoiLayer = !showPoiLayer }, label = { Text(if (showPoiLayer) "📍 Places ON" else "📍 Places OFF") })
+                }
                 PoiChipRow(onSelect = viewModel::loadNearby, selected = ui.selectedPoiCategory)
-                ui.nearbyPois.takeIf { it.isNotEmpty() }?.let { pois ->
+                ui.nearbyPois.takeIf { showPoiLayer && it.isNotEmpty() }?.let { pois ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))) {
                         Column(Modifier.padding(10.dp)) {
                             Text("Nearby ${ui.selectedPoiCategory?.title ?: "places"}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -276,6 +288,24 @@ fun MainScreen(viewModel: NavigationViewModel) {
                                 startNavigationAfterPermission = true
                                 permissionLauncher.launch(missing.toTypedArray())
                             }
+                        }
+                    },
+                    onShareLocation = {
+                        val fix = ui.location
+                        if (fix == null) Toast.makeText(context, "GPS location is not ready", Toast.LENGTH_SHORT).show()
+                        else {
+                            val link = "https://maps.google.com/?q=${fix.coordinate.latitude},${fix.coordinate.longitude}"
+                            val share = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "My current location: $link") }
+                            context.startActivity(Intent.createChooser(share, "Share current location"))
+                        }
+                    },
+                    onCopyCoordinates = {
+                        val fix = ui.location
+                        if (fix == null) Toast.makeText(context, "GPS location is not ready", Toast.LENGTH_SHORT).show()
+                        else {
+                            val coordinates = "${fix.coordinate.latitude}, ${fix.coordinate.longitude}"
+                            (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("GPS coordinates", coordinates))
+                            Toast.makeText(context, "Coordinates copied", Toast.LENGTH_SHORT).show()
                         }
                     },
                     onStartTracking = {
@@ -456,6 +486,8 @@ private fun DashboardPanel(
     voiceEnabled: Boolean,
     onVoiceToggle: () -> Unit,
     onNavigationToggle: () -> Unit,
+    onShareLocation: () -> Unit,
+    onCopyCoordinates: () -> Unit,
     onStartTracking: () -> Unit
 ) {
     val overSpeed = ui.speedLimitKmh?.let { (ui.location?.speedKmh ?: 0.0) > it + 5 } == true
@@ -466,7 +498,7 @@ private fun DashboardPanel(
                 Column(Modifier.weight(1f)) {
                     Text("${ui.currentRoad}", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 13.sp)
                     Text(
-                        if (ui.location == null) "GPS waiting" else "GPS accuracy ±${ui.location.accuracyMeters.takeIf { it.isFinite() && it < 100_000f }?.roundToInt()?.toString() ?: "—"} m",
+                        if (ui.location == null) "GPS waiting" else "GPS ±${ui.location.accuracyMeters.takeIf { it.isFinite() && it < 100_000f }?.roundToInt()?.toString() ?: "—"} m · ${cardinalDirection(ui.location.bearingDegrees)}",
                         color = if (overSpeed) Color(0xFFFFE0C2) else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp
                     )
@@ -483,12 +515,15 @@ private fun DashboardPanel(
                         Text(" km/h", modifier = Modifier.padding(bottom = 5.dp), color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
-                SpeedLimitSign(limit = ui.speedLimitKmh, overSpeed = overSpeed)
                 Column(horizontalAlignment = Alignment.End) {
                     Text("REMAINING", color = if (overSpeed) Color(0xFFFFE0C2) else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     Text(if (ui.route == null) "—" else formatDistance(ui.remainingDistanceMeters), color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(if (ui.route == null) "ETA —" else "ETA ${etaText(ui.remainingSeconds)}", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                 }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onShareLocation, modifier = Modifier.weight(1f)) { Text("Share location", fontSize = 10.sp) }
+                OutlinedButton(onClick = onCopyCoordinates, modifier = Modifier.weight(1f)) { Text("Copy coordinates", fontSize = 10.sp) }
             }
             Text(
                 when {
@@ -532,36 +567,9 @@ private fun DashboardPanel(
     }
 }
 
-@Composable
-private fun SpeedLimitSign(limit: Int?, overSpeed: Boolean) {
-    val signColor by animateColorAsState(
-        targetValue = if (overSpeed) Color(0xFFD71920) else Color.White,
-        animationSpec = tween(220),
-        label = "speed-limit-sign"
-    )
-    val transition = rememberInfiniteTransition(label = "speed-limit-flash")
-    val flashAlpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (overSpeed) 0.62f else 1f,
-        animationSpec = infiniteRepeatable(tween(380), RepeatMode.Reverse),
-        label = "speed-limit-flash-alpha"
-    )
-    Surface(
-        modifier = Modifier.alpha(if (overSpeed) flashAlpha else 1f),
-        shape = RoundedCornerShape(8.dp),
-        color = signColor,
-        shadowElevation = 3.dp
-    ) {
-        Column(
-            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            val foreground = if (overSpeed) Color.White else Color(0xFF202020)
-            Text("SPEED", color = foreground, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-            Text(limit?.toString() ?: "—", color = foreground, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            Text("km/h", color = foreground, fontSize = 8.sp)
-        }
-    }
+private fun cardinalDirection(bearing: Double): String {
+    val directions = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    return directions[((bearing + 22.5) / 45.0).toInt().mod(8)]
 }
 
 private fun formatDistance(meters: Double): String = if (meters < 1000) "${meters.roundToInt()} m" else String.format(Locale.getDefault(), "%.1f km", meters / 1000.0)
