@@ -182,7 +182,13 @@ class NavigationViewModel(
     fun calculateRoute(origin: Coordinate, destination: PlaceResult) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(isRouting = true, errorMessage = null)
+            mutableState.value = mutableState.value.copy(
+                route = null,
+                radarPoints = emptyList(),
+                nextStep = null,
+                isRouting = true,
+                errorMessage = null
+            )
             runCatching { container.navigationRepository.route(origin, destination.coordinate) }
                 .onSuccess { route ->
                     nextStepIndex = 0
@@ -190,6 +196,7 @@ class NavigationViewModel(
                     lastAnnouncedThreshold = Int.MAX_VALUE
                     mutableState.value = mutableState.value.copy(
                         route = route,
+                        followLocation = false,
                         isRouting = false,
                         remainingDistanceMeters = route.distanceMeters,
                         remainingSeconds = route.durationSeconds,
@@ -200,7 +207,13 @@ class NavigationViewModel(
                     loadRadar(route.coordinates)
                 }
                 .onFailure { error ->
-                    mutableState.value = mutableState.value.copy(isRouting = false, errorMessage = friendlyError(error))
+                    mutableState.value = mutableState.value.copy(
+                        route = null,
+                        radarPoints = emptyList(),
+                        nextStep = null,
+                        isRouting = false,
+                        errorMessage = "Could not calculate a driving route: ${friendlyError(error)}"
+                    )
                 }
         }
     }
@@ -308,17 +321,30 @@ class NavigationViewModel(
     private fun updateProximityAlert(fix: LocationFix?) {
         if (fix == null) return
         val state = mutableState.value
+        if (fix.accuracyMeters.isFinite() && fix.accuracyMeters > 80f) return
+        fun isAhead(point: Coordinate): Boolean {
+            if (fix.speedKmh < 8.0) return true
+            val lat1 = Math.toRadians(fix.coordinate.latitude)
+            val lat2 = Math.toRadians(point.latitude)
+            val dLon = Math.toRadians(point.longitude - fix.coordinate.longitude)
+            val y = kotlin.math.sin(dLon) * kotlin.math.cos(lat2)
+            val x = kotlin.math.cos(lat1) * kotlin.math.sin(lat2) -
+                kotlin.math.sin(lat1) * kotlin.math.cos(lat2) * kotlin.math.cos(dLon)
+            val bearingToPoint = (Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0
+            val difference = kotlin.math.abs(((bearingToPoint - fix.bearingDegrees + 540.0) % 360.0) - 180.0)
+            return difference <= 105.0
+        }
         val candidates = buildList {
             state.radarPoints.filter { it.kind == RadarKind.SPEED_CAMERA || it.kind == RadarKind.RED_LIGHT_CAMERA }
                 .forEach { point ->
                     val distance = NavigationMath.distanceMeters(fix.coordinate, point.coordinate)
-                    if (distance <= 500.0) {
+                    if (distance <= 500.0 && isAhead(point.coordinate)) {
                         add(AlertCandidate(point.id, distance, point.label, point.coordinate))
                     }
                 }
             state.reports.filter { it.active && it.type.alertable }.forEach { report ->
                 val distance = NavigationMath.distanceMeters(fix.coordinate, report.coordinate)
-                if (distance <= 500.0) {
+                if (distance <= 500.0 && isAhead(report.coordinate)) {
                     add(AlertCandidate(report.id, distance, report.type.title, report.coordinate, report.id))
                 }
             }
@@ -326,7 +352,9 @@ class NavigationViewModel(
         val now = System.currentTimeMillis()
         val nearest = candidates
             .filter { (dismissedAlerts[it.id] ?: 0L) <= now }
-            .minByOrNull { it.distanceMeters }
+            .sortedBy { it.distanceMeters }
+            .distinctBy { "${(it.coordinate.latitude * 5000).toInt()}:${(it.coordinate.longitude * 5000).toInt()}" }
+            .firstOrNull()
         if (nearest == null) {
             mutableState.value = state.copy(activeAlert = null)
             lastAlertId = null
