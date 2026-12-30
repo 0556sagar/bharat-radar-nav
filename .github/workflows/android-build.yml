@@ -79,6 +79,64 @@ jobs:
           ./gradlew --no-daemon -PappVersionName="${{ steps.version.outputs.version }}" assembleDebug
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk "dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk"
+          echo "Checking packaged native ABIs:"
+          unzip -Z1 "dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk" | grep '^lib/' | cut -d/ -f2 | sort -u | tee dist/native-abis.txt
+          grep -q '^armeabi-v7a
+
+      - name: Upload versioned APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bharat-Radar-Nav-${{ steps.version.outputs.version }}
+          path: dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: main
+          name: Bharat Radar Nav ${{ steps.version.outputs.version }}
+          body: |
+            ## Bharat Radar Nav ${{ steps.version.outputs.version }}
+
+            Install the APK attached below. This automated build is debug-signed and intended for testing.
+          draft: false
+          prerelease: false
+          make_latest: true
+          files: dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+ dist/native-abis.txt || { echo "Missing 32-bit ARM native libraries"; exit 1; }
+          grep -q '^arm64-v8a
+
+      - name: Upload versioned APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bharat-Radar-Nav-${{ steps.version.outputs.version }}
+          path: dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: main
+          name: Bharat Radar Nav ${{ steps.version.outputs.version }}
+          body: |
+            ## Bharat Radar Nav ${{ steps.version.outputs.version }}
+
+            Install the APK attached below. This automated build is debug-signed and intended for testing.
+          draft: false
+          prerelease: false
+          make_latest: true
+          files: dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+ dist/native-abis.txt || { echo "Missing 64-bit ARM native libraries"; exit 1; }
 
       - name: Upload versioned APK artifact
         uses: actions/upload-artifact@v4
