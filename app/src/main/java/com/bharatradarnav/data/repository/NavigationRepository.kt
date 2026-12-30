@@ -1,5 +1,6 @@
 package com.bharatradarnav.data.repository
 
+import com.bharatradarnav.core.math.NavigationMath
 import com.bharatradarnav.core.model.Coordinate
 import com.bharatradarnav.core.model.NavigationStep
 import com.bharatradarnav.core.model.PlaceResult
@@ -28,7 +29,8 @@ class DefaultNavigationRepository(
         photon.search(
             query = query.trim(),
             latitude = searchCenter.latitude,
-            longitude = searchCenter.longitude
+            longitude = searchCenter.longitude,
+            limit = 20
         ).features.mapNotNull { feature ->
             val coordinates = feature.geometry?.coordinates ?: return@mapNotNull null
             if (coordinates.size < 2) return@mapNotNull null
@@ -40,8 +42,15 @@ class DefaultNavigationRepository(
             val subtitle = listOfNotNull(
                 properties?.district, properties?.city, properties?.state, properties?.country
             ).distinct().filter { it != title }.joinToString(", ")
-            PlaceResult(title, subtitle, Coordinate(coordinates[1], coordinates[0]))
-        }.distinctBy { "${it.title}:${it.coordinate.latitude}:${it.coordinate.longitude}" }
+            val coordinate = Coordinate(coordinates[1], coordinates[0])
+            PlaceResult(
+                title = title,
+                subtitle = subtitle,
+                coordinate = coordinate,
+                distanceMeters = near?.let { NavigationMath.distanceMeters(it, coordinate) } ?: Double.POSITIVE_INFINITY
+            )
+        }.distinctBy { "${it.title.lowercase(Locale.ROOT)}:${it.coordinate.latitude}:${it.coordinate.longitude}" }
+            .sortedBy { it.distanceMeters }
     }
 
     override suspend fun route(origin: Coordinate, destination: Coordinate): RoutePlan = withContext(Dispatchers.IO) {
