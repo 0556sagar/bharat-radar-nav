@@ -1,0 +1,497 @@
+package com.bharatradarnav.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bharatradarnav.core.model.MapTheme
+import com.bharatradarnav.core.model.PoiCategory
+import com.bharatradarnav.core.model.ReportType
+import com.bharatradarnav.core.model.RadarKind
+import com.bharatradarnav.core.model.RadarPoint
+import com.bharatradarnav.core.tts.NavigationSpeaker
+import com.bharatradarnav.feature.navigation.NavigationUiState
+import com.bharatradarnav.feature.navigation.NavigationViewModel
+import com.bharatradarnav.service.LocationNavigationService
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainScreen(viewModel: NavigationViewModel) {
+    val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val speaker = remember { NavigationSpeaker(context) }
+    DisposableEffect(speaker) {
+        onDispose { speaker.close() }
+    }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var hindiVoice by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val locationGranted =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (locationGranted) LocationNavigationService.start(context)
+    }
+
+    LaunchedEffect(ui.voiceEventToken) {
+        ui.voiceMessage?.let { message ->
+            if (ui.activeAlert != null) speaker.warningBeep()
+            speaker.speak(message)
+        }
+    }
+    LaunchedEffect(ui.location?.speedKmh, ui.speedLimitKmh) {
+        val speed = ui.location?.speedKmh ?: 0.0
+        val limit = ui.speedLimitKmh
+        if (limit != null && speed > limit + 5.0) speaker.warningBeep()
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.navigationBars,
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showReportDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Report road event")
+                Spacer(Modifier.width(6.dp))
+                Text("Report", modifier = Modifier.padding(end = 12.dp), fontWeight = FontWeight.Bold)
+            }
+        }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
+            MapLibreMapView(
+                location = ui.location,
+                route = ui.route,
+                nearbyPois = ui.nearbyPois,
+                radarPoints = ui.radarPoints + ui.reports.filter { it.active }.map { report ->
+                    RadarPoint(
+                        id = "local-${report.id}",
+                        coordinate = report.coordinate,
+                        kind = when (report.type) {
+                            ReportType.SPEED_CAMERA -> RadarKind.SPEED_CAMERA
+                            ReportType.RED_LIGHT_CAMERA -> RadarKind.RED_LIGHT_CAMERA
+                            else -> RadarKind.POLICE_STATION
+                        },
+                        label = report.type.title
+                    )
+                },
+                mapTheme = ui.mapTheme,
+                followLocation = ui.followLocation,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SearchPanel(
+                    ui = ui,
+                    onQuery = viewModel::onSearchQueryChanged,
+                    onSelect = viewModel::chooseDestination,
+                    onRecent = viewModel::useRecentSearch,
+                    onClear = { viewModel.onSearchQueryChanged("") }
+                )
+
+                ui.nextStep?.let { step ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF123B75)),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(directionSymbol(step.instruction), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("In ${formatDistance(ui.nextStepDistanceMeters)}", color = Color(0xFFBBD2FF), fontSize = 12.sp)
+                                Text(step.instruction, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2)
+                                Text(step.roadName.ifBlank { "Next maneuver" }, color = Color(0xFFDCE7FF), fontSize = 12.sp)
+                            }
+                            Text("${(ui.nextStepDistanceMeters / 10).roundToInt() * 10} m", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                ui.activeAlert?.let { alert ->
+                    WarningPanel(
+                        message = alert.message,
+                        distance = alert.roundedDistance,
+                        onStillThere = { viewModel.acknowledgeAlert(true) },
+                        onCleared = { viewModel.acknowledgeAlert(false) }
+                    )
+                }
+
+                ui.errorMessage?.let { message ->
+                    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 12.sp)
+                            IconButton(onClick = viewModel::clearError) { Icon(Icons.Default.Close, contentDescription = "Dismiss") }
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PoiChipRow(onSelect = viewModel::loadNearby, selected = ui.selectedPoiCategory)
+                ui.nearbyPois.takeIf { it.isNotEmpty() }?.let { pois ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text("Nearby ${ui.selectedPoiCategory?.title ?: "places"}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pois.take(8).forEach { poi ->
+                                    AssistChip(
+                                        onClick = { },
+                                        label = { Text("${poi.name.take(22)} · ${formatDistance(poi.distanceMeters)}") }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                DashboardPanel(
+                    ui = ui,
+                    onTheme = { showSettings = true },
+                    onLocate = viewModel::toggleFollowLocation,
+                    onStartTracking = {
+                        val permissions = buildList {
+                            add(Manifest.permission.ACCESS_FINE_LOCATION)
+                            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        val missing = permissions.filter {
+                            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                        }
+                        if (ui.isTracking) {
+                            LocationNavigationService.stop(context)
+                        } else if (missing.isEmpty()) {
+                            LocationNavigationService.start(context)
+                        } else {
+                            permissionLauncher.launch(missing.toTypedArray())
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    if (showReportDialog) {
+        AlertDialog(
+            onDismissRequest = { showReportDialog = false },
+            title = { Text("Report road event") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Your report is saved locally on this phone. Do not use the app while driving.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ReportType.entries.forEach { type ->
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.createReport(type)
+                                showReportDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("${type.icon}  ${type.title}", modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showReportDialog = false }) { Text("Close") } }
+        )
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("Map & voice settings") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Map style", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MapTheme.entries.forEach { theme ->
+                            AssistChip(onClick = { viewModel.changeTheme(theme) }, label = { Text(theme.label) })
+                        }
+                    }
+                    Text("Voice language", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AssistChip(onClick = { hindiVoice = false; speaker.setLanguage("en") }, label = { Text("English (India)") })
+                        AssistChip(onClick = { hindiVoice = true; speaker.setLanguage("hi") }, label = { Text("हिन्दी") })
+                    }
+                    Text("Offline voice availability depends on language data installed on Android.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } }
+        )
+    }
+}
+
+@Composable
+private fun SearchPanel(
+    ui: NavigationUiState,
+    onQuery: (String) -> Unit,
+    onSelect: (com.bharatradarnav.core.model.PlaceResult) -> Unit,
+    onRecent: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f))) {
+        Column(Modifier.padding(8.dp)) {
+            OutlinedTextField(
+                value = ui.searchQuery,
+                onValueChange = onQuery,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Search city, village, highway or place") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (ui.searchQuery.isNotEmpty()) IconButton(onClick = onClear) { Icon(Icons.Default.Close, contentDescription = "Clear") }
+                    else if (ui.isSearching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { })
+            )
+            if (ui.suggestions.isNotEmpty()) {
+                Column(Modifier.height( minOf(240.dp, (ui.suggestions.size * 58).dp) )) {
+                    ui.suggestions.forEach { place ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable { onSelect(place) }.padding(horizontal = 8.dp, vertical = 7.dp)
+                        ) {
+                            Text(place.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(place.subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                }
+            } else if (ui.searchQuery.isBlank() && ui.recentSearches.isNotEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ui.recentSearches.take(4).forEach { recent ->
+                        AssistChip(onClick = { onRecent(recent) }, label = { Text(recent, maxLines = 1) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WarningPanel(message: String, distance: Int, onStillThere: () -> Unit, onCleared: () -> Unit) {
+    val transition = rememberInfiniteTransition(label = "radar-warning")
+    val alpha by transition.animateFloat(
+        initialValue = 0.78f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        label = "warning-pulse"
+    )
+    Card(
+        modifier = Modifier.fillMaxWidth().alpha(alpha),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF9D251D)),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text("⚠  RADAR ALERT", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+            Text(message, color = Color.White, fontWeight = FontWeight.Bold)
+            Text("${distance} m away", color = Color(0xFFFFE0C2), fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onStillThere, modifier = Modifier.weight(1f)) { Text("Still There 👍") }
+                OutlinedButton(onClick = onCleared, modifier = Modifier.weight(1f)) { Text("Cleared ❌", color = Color.White) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PoiChipRow(onSelect: (PoiCategory) -> Unit, selected: PoiCategory?) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PoiCategory.entries.forEach { category ->
+            AssistChip(
+                onClick = { onSelect(category) },
+                label = { Text("${category.icon} ${category.title}") },
+                leadingIcon = null
+            )
+        }
+    }
+}
+
+@Composable
+private fun DashboardPanel(
+    ui: NavigationUiState,
+    onTheme: () -> Unit,
+    onLocate: () -> Unit,
+    onStartTracking: () -> Unit
+) {
+    val overSpeed = ui.speedLimitKmh?.let { (ui.location?.speedKmh ?: 0.0) > it + 5 } == true
+    val background = if (overSpeed) Color(0xFF9D251D) else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+    Card(colors = CardDefaults.cardColors(containerColor = background), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${ui.currentRoad}", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 13.sp)
+                    Text(
+                        if (ui.location == null) "GPS waiting" else "GPS accuracy ±${ui.location.accuracyMeters.takeIf { it.isFinite() && it < 100_000f }?.roundToInt()?.toString() ?: "—"} m",
+                        color = if (overSpeed) Color(0xFFFFE0C2) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp
+                    )
+                }
+                IconButton(onClick = onLocate) { Icon(Icons.Default.MyLocation, contentDescription = "Follow GPS", tint = if (overSpeed) Color.White else MaterialTheme.colorScheme.primary) }
+                IconButton(onClick = onTheme) { Icon(Icons.Default.Tune, contentDescription = "Map settings", tint = if (overSpeed) Color.White else MaterialTheme.colorScheme.primary) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    Text("CURRENT SPEED", color = if (overSpeed) Color(0xFFFFE0C2) else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("${(ui.location?.speedKmh ?: 0.0).roundToInt()}", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurface, fontSize = 39.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 42.sp)
+                        Text(" km/h", modifier = Modifier.padding(bottom = 5.dp), color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                }
+                SpeedLimitSign(limit = ui.speedLimitKmh, overSpeed = overSpeed)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("REMAINING", color = if (overSpeed) Color(0xFFFFE0C2) else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(if (ui.route == null) "—" else formatDistance(ui.remainingDistanceMeters), color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(if (ui.route == null) "ETA —" else "ETA ${etaText(ui.remainingSeconds)}", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    when {
+                        ui.isRouting -> "Calculating route…"
+                        ui.route != null -> "Route active · ${ui.radarPoints.size} mapped radar points"
+                        else -> "Live GPS and speed monitor"
+                    },
+                    color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 10.sp
+                )
+                Button(onClick = onStartTracking) {
+                    Icon(Icons.Default.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (ui.isTracking) "Stop GPS" else "Start GPS")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedLimitSign(limit: Int?, overSpeed: Boolean) {
+    val signColor by animateColorAsState(
+        targetValue = if (overSpeed) Color(0xFFD71920) else Color.White,
+        animationSpec = tween(220),
+        label = "speed-limit-sign"
+    )
+    val transition = rememberInfiniteTransition(label = "speed-limit-flash")
+    val flashAlpha by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (overSpeed) 0.62f else 1f,
+        animationSpec = infiniteRepeatable(tween(380), RepeatMode.Reverse),
+        label = "speed-limit-flash-alpha"
+    )
+    Surface(
+        modifier = Modifier.alpha(if (overSpeed) flashAlpha else 1f),
+        shape = RoundedCornerShape(8.dp),
+        color = signColor,
+        shadowElevation = 3.dp
+    ) {
+        Column(
+            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val foreground = if (overSpeed) Color.White else Color(0xFF202020)
+            Text("SPEED", color = foreground, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            Text(limit?.toString() ?: "—", color = foreground, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text("km/h", color = foreground, fontSize = 8.sp)
+        }
+    }
+}
+
+private fun formatDistance(meters: Double): String = if (meters < 1000) "${meters.roundToInt()} m" else String.format(Locale.getDefault(), "%.1f km", meters / 1000.0)
+
+private fun etaText(seconds: Double): String {
+    val time = LocalTime.now().plusSeconds(seconds.toLong().coerceAtLeast(0L))
+    return time.format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
+}
+
+private fun directionSymbol(instruction: String): String = when {
+    instruction.contains("left", true) -> "↰"
+    instruction.contains("right", true) -> "↱"
+    instruction.contains("U-turn", true) -> "↶"
+    instruction.contains("roundabout", true) -> "⟳"
+    else -> "⬆"
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bharat Radar Nav</string>
+    <string name="notification_channel_navigation">Navigation</string>
+    <string name="notification_navigation_active">Navigation is running</string>
+</resources>

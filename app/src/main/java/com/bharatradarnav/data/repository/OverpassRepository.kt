@@ -1,0 +1,112 @@
+package com.bharatradarnav.data.repository
+
+import com.google.gson.JsonObject
+import com.bharatradarnav.core.model.Coordinate
+import com.bharatradarnav.core.model.NearbyPoi
+import com.bharatradarnav.core.model.PoiCategory
+import com.bharatradarnav.core.model.RadarKind
+import com.bharatradarnav.core.model.RadarPoint
+import com.bharatradarnav.core.math.NavigationMath
+import com.bharatradarnav.data.remote.OverpassApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.min
+
+class OverpassRepository(private val api: OverpassApi) {
+    suspend fun radarAlongRoute(route: List<Coordinate>): List<RadarPoint> = withContext(Dispatchers.IO) {
+        if (route.isEmpty()) return@withContext emptyList()
+        val sampled = sample(route, 160)
+        val aroundPath = sampled.joinToString(",") { "${it.latitude},${it.longitude}" }
+        val query = """
+            [out:json][timeout:25];
+            (
+              nwr["highway"="speed_camera"](around:500,$aroundPath);
+              nwr["enforcement"="maxspeed"](around:500,$aroundPath);
+              nwr["enforcement"="traffic_signals"](around:500,$aroundPath);
+              nwr["highway"="traffic_signals"](around:500,$aroundPath);
+              nwr["highway"="red_light_camera"](around:500,$aroundPath);
+            );
+            out center tags;
+        """.trimIndent()
+        parseRadar(api.query(query)).distinctBy { it.id }
+    }
+
+    suspend fun nearbyPois(origin: Coordinate, category: PoiCategory, radiusMeters: Int = 3000): List<NearbyPoi> = withContext(Dispatchers.IO) {
+        val filter = when (category) {
+            PoiCategory.FUEL -> "nwr[\"amenity\"=\"fuel\"]"
+            PoiCategory.FOOD -> "nwr[\"amenity\"~\"restaurant|fast_food|cafe\"]"
+            PoiCategory.HOSPITAL -> "nwr[\"amenity\"~\"hospital|clinic\"]"
+            PoiCategory.TOLL -> "nwr[\"barrier\"=\"toll_booth\"]"
+            PoiCategory.ATM -> "nwr[\"amenity\"=\"atm\"]"
+        }
+        val query = """[out:json][timeout:20];($filter(around:$radiusMeters,${origin.latitude},${origin.longitude}););out center tags;"""
+        parseElements(api.query(query)).mapNotNull { element ->
+            val point = elementCoordinate(element) ?: return@mapNotNull null
+            val tags = element.getAsJsonObject("tags")
+            val name = tags?.get("name")?.asString?.takeIf(String::isNotBlank) ?: category.title
+            NearbyPoi(
+                id = element.get("id")?.asString ?: "${point.latitude}:${point.longitude}",
+                name = name,
+                category = category,
+                coordinate = point,
+                distanceMeters = NavigationMath.distanceMeters(origin, point)
+            )
+        }.sortedBy { it.distanceMeters }.take(40)
+    }
+
+    suspend fun speedLimitNear(origin: Coordinate): Int? = withContext(Dispatchers.IO) {
+        val query = """[out:json][timeout:12];way[\"maxspeed\"](around:250,${origin.latitude},${origin.longitude});out center tags;"""
+        parseElements(api.query(query)).mapNotNull { element ->
+            val tags = element.getAsJsonObject("tags") ?: return@mapNotNull null
+            val maxspeed = tags.get("maxspeed")?.asString ?: return@mapNotNull null
+            val point = elementCoordinate(element) ?: return@mapNotNull null
+            val number = Regex("\\d+").find(maxspeed)?.value?.toIntOrNull() ?: return@mapNotNull null
+            val kmh = if (maxspeed.contains("mph", ignoreCase = true)) (number * 1.60934).toInt() else number
+            Triple(point, kmh, NavigationMath.distanceMeters(origin, point))
+        }.minByOrNull { it.third }?.second
+    }
+
+    private fun parseRadar(json: JsonObject): List<RadarPoint> = parseElements(json).mapNotNull { element ->
+        val point = elementCoordinate(element) ?: return@mapNotNull null
+        val tags = element.getAsJsonObject("tags") ?: return@mapNotNull null
+        val highway = tags.stringTag("highway")
+        val enforcement = tags.stringTag("enforcement")
+        val kind = when {
+            highway == "speed_camera" || enforcement == "maxspeed" -> RadarKind.SPEED_CAMERA
+            highway == "red_light_camera" || enforcement == "traffic_signals" -> RadarKind.RED_LIGHT_CAMERA
+            highway == "traffic_signals" -> RadarKind.TRAFFIC_SIGNAL
+            else -> return@mapNotNull null
+        }
+        RadarPoint(
+            id = element.get("id")?.asString ?: "${point.latitude}:${point.longitude}",
+            coordinate = point,
+            kind = kind,
+            label = when (kind) {
+                RadarKind.SPEED_CAMERA -> "Speed camera"
+                RadarKind.RED_LIGHT_CAMERA -> "Red-light camera"
+                RadarKind.TRAFFIC_SIGNAL -> "Traffic signal"
+                else -> "Road alert"
+            }
+        )
+    }
+
+    private fun parseElements(json: JsonObject) = json.getAsJsonArray("elements")?.mapNotNull { it.asJsonObject } ?: emptyList()
+
+    private fun elementCoordinate(element: JsonObject): Coordinate? {
+        val center = element.getAsJsonObject("center")
+        val lat = element.get("lat")?.takeIf { it.isJsonPrimitive }?.asDouble ?: center?.get("lat")?.asDouble
+        val lon = element.get("lon")?.takeIf { it.isJsonPrimitive }?.asDouble ?: center?.get("lon")?.asDouble
+        if (lat == null || lon == null) return null
+        val point = Coordinate(lat, lon)
+        return point.takeIf(Coordinate::isValid)
+    }
+
+    private fun sample(points: List<Coordinate>, maxCount: Int): List<Coordinate> {
+        if (points.size <= maxCount) return points
+        val step = (points.size - 1).toDouble() / (maxCount - 1).toDouble()
+        return (0 until maxCount).map { points[(it * step).toInt()] }
+    }
+
+    private fun JsonObject.stringTag(key: String): String? = get(key)?.takeIf { it.isJsonPrimitive }?.asString
+}
