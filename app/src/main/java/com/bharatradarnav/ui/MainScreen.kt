@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -250,6 +251,24 @@ fun MainScreen(viewModel: NavigationViewModel) {
                         context.getSharedPreferences("bharat-nav-settings", 0).edit()
                             .putBoolean("voice_guidance_enabled", voiceGuidanceEnabled).apply()
                     },
+                    onNavigationToggle = {
+                        if (ui.isNavigationActive) {
+                            viewModel.stopNavigation()
+                        } else {
+                            val required = buildList {
+                                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            val missing = required.filter {
+                                ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                            }
+                            if (missing.isEmpty()) {
+                                if (!ui.isTracking) LocationNavigationService.start(context)
+                                viewModel.startNavigation()
+                            } else permissionLauncher.launch(missing.toTypedArray())
+                        }
+                    },
                     onStartTracking = {
                         val permissions = buildList {
                             add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -346,7 +365,14 @@ private fun SearchPanel(
                 keyboardActions = KeyboardActions(onSearch = { })
             )
             if (ui.suggestions.isNotEmpty()) {
-                Column(Modifier.height( minOf(240.dp, (ui.suggestions.size * 58).dp) )) {
+                Text(
+                    if (ui.location != null) "NEARBY RESULTS · CLOSEST FIRST" else "SEARCH RESULTS · ENABLE GPS FOR NEARBY FIRST",
+                    modifier = Modifier.padding(start = 8.dp, top = 6.dp),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Column(Modifier.height(minOf(240.dp, (ui.suggestions.size * 58).dp)).verticalScroll(rememberScrollState())) {
                     ui.suggestions.forEach { place ->
                         Column(
                             Modifier.fillMaxWidth().clickable { onSelect(place) }.padding(horizontal = 8.dp, vertical = 7.dp)
@@ -420,6 +446,7 @@ private fun DashboardPanel(
     onReport: () -> Unit,
     voiceEnabled: Boolean,
     onVoiceToggle: () -> Unit,
+    onNavigationToggle: () -> Unit,
     onStartTracking: () -> Unit
 ) {
     val overSpeed = ui.speedLimitKmh?.let { (ui.location?.speedKmh ?: 0.0) > it + 5 } == true
@@ -466,12 +493,27 @@ private fun DashboardPanel(
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = onVoiceToggle) {
-                    Text(if (voiceEnabled) "Voice ON" else "Voice OFF", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+                    Text(if (voiceEnabled) "Voice guidance ON" else "Voice guidance OFF", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.primary, fontSize = 10.sp)
                 }
                 Button(onClick = onStartTracking) {
                     Icon(Icons.Default.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
                     Text(if (ui.isTracking) "Stop GPS" else "Start GPS")
+                }
+            }
+            if (ui.route != null || ui.isRouting) {
+                Button(
+                    onClick = onNavigationToggle,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !ui.isRouting
+                ) {
+                    Text(
+                        when {
+                            ui.isRouting -> "Preparing route…"
+                            ui.isNavigationActive -> "Stop Navigation"
+                            else -> "Start Navigation"
+                        }
+                    )
                 }
             }
         }
