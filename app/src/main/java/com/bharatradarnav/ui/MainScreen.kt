@@ -104,6 +104,7 @@ fun MainScreen(viewModel: NavigationViewModel) {
     var voiceGuidanceEnabled by remember {
         mutableStateOf(context.getSharedPreferences("bharat-nav-settings", 0).getBoolean("voice_guidance_enabled", true))
     }
+    var startNavigationAfterPermission by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -111,7 +112,11 @@ fun MainScreen(viewModel: NavigationViewModel) {
         val locationGranted =
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (locationGranted) LocationNavigationService.start(context)
+        if (locationGranted) {
+            LocationNavigationService.start(context)
+            if (startNavigationAfterPermission && ui.route != null) viewModel.startNavigation()
+        }
+        startNavigationAfterPermission = false
     }
 
     LaunchedEffect(voiceGuidanceEnabled) {
@@ -266,7 +271,10 @@ fun MainScreen(viewModel: NavigationViewModel) {
                             if (missing.isEmpty()) {
                                 if (!ui.isTracking) LocationNavigationService.start(context)
                                 viewModel.startNavigation()
-                            } else permissionLauncher.launch(missing.toTypedArray())
+                            } else {
+                                startNavigationAfterPermission = true
+                                permissionLauncher.launch(missing.toTypedArray())
+                            }
                         }
                     },
                     onStartTracking = {
