@@ -149,7 +149,7 @@ fun MainScreen(viewModel: NavigationViewModel) {
             MapLibreMapView(
                 location = ui.location,
                 route = ui.route,
-                nearbyPois = ui.nearbyPois,
+                nearbyPois = if (showPoiLayer) ui.nearbyPois else emptyList(),
                 radarPoints = (if (showRadarLayer) ui.radarPoints else emptyList()) + (if (showReportsLayer) ui.reports.filter { it.active }.map { report ->
                     RadarPoint(
                         id = "local-${report.id}",
@@ -492,8 +492,8 @@ private fun DashboardPanel(
 ) {
     val overSpeed = ui.speedLimitKmh?.let { (ui.location?.speedKmh ?: 0.0) > it + 5 } == true
     val background = if (overSpeed) Color(0xFF9D251D) else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
-    Card(colors = CardDefaults.cardColors(containerColor = background), shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = background), shape = RoundedCornerShape(24.dp), elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${ui.currentRoad}", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 13.sp)
@@ -528,7 +528,7 @@ private fun DashboardPanel(
             Text(
                 when {
                     ui.isRouting -> "Calculating route…"
-                    ui.route != null -> "Route ready · ${ui.radarPoints.size} radar points"
+                    ui.route != null -> "Route ready · ${(100.0 * (1.0 - ui.remainingDistanceMeters / ui.route.distanceMeters.coerceAtLeast(1.0))).toInt().coerceIn(0, 100)}% complete · ${ui.radarPoints.size} radar points"
                     else -> "Live GPS and speed monitor"
                 },
                 color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
