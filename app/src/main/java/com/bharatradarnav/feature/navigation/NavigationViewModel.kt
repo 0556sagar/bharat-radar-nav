@@ -78,6 +78,7 @@ class NavigationViewModel(
 
     private var searchJob: Job? = null
     private var roadLookupJob: Job? = null
+    private var speedLookupJob: Job? = null
     private var routeJob: Job? = null
     private var radarJob: Job? = null
     private var poiJob: Job? = null
@@ -185,6 +186,8 @@ class NavigationViewModel(
         routeJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
                 isRouting = true,
+                radarPoints = emptyList(),
+                activeAlert = null,
                 errorMessage = null
             )
             runCatching { container.navigationRepository.route(origin, destination.coordinate) }
@@ -261,9 +264,16 @@ class NavigationViewModel(
         }
         if (now - lastSpeedLookupAt >= 45_000L) {
             lastSpeedLookupAt = now
-            viewModelScope.launch {
+            speedLookupJob?.cancel()
+            speedLookupJob = viewModelScope.launch {
                 runCatching { container.overpassRepository.speedLimitNear(fix.coordinate) }
-                    .onSuccess { limit -> mutableState.value = mutableState.value.copy(speedLimitKmh = limit) }
+                    .onSuccess { limit ->
+                        // Ignore stale responses if the user has moved substantially since the lookup began.
+                        val latest = mutableState.value.location?.coordinate
+                        if (latest != null && NavigationMath.distanceMeters(fix.coordinate, latest) < 500.0) {
+                            mutableState.value = mutableState.value.copy(speedLimitKmh = limit)
+                        }
+                    }
             }
         }
         if (route != null && old.destination != null && old.isNavigationActive && now - lastOffRouteRecalculationAt > 15_000L) {
