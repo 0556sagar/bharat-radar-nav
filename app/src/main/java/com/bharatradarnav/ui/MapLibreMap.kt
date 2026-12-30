@@ -27,6 +27,7 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
@@ -141,6 +142,19 @@ fun MapLibreMapView(
                 emptyArray()
             }
             source.setGeoJson(FeatureCollection.fromFeatures(features))
+        }
+    }
+
+    LaunchedEffect(map, route) {
+        val readyMap = map ?: return@LaunchedEffect
+        val coordinates = route?.coordinates.orEmpty()
+        if (coordinates.size >= 2) {
+            runCatching {
+                val bounds = LatLngBounds.Builder().apply {
+                    coordinates.forEach { include(LatLng(it.latitude, it.longitude)) }
+                }.build()
+                readyMap.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 72), 700)
+            }
         }
     }
 
