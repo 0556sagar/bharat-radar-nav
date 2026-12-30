@@ -16,12 +16,12 @@ import kotlin.math.min
 class OverpassRepository(private val api: OverpassApi) {
     suspend fun radarAlongRoute(route: List<Coordinate>): List<RadarPoint> = withContext(Dispatchers.IO) {
         if (route.isEmpty()) return@withContext emptyList()
-        val sampled = sample(route, 160)
+        val sampled = sample(route, 90)
         val aroundPath = sampled.joinToString(",") { "${it.latitude},${it.longitude}" }
         val query = """
             [out:json][timeout:25];
             (
-              nwr["highway"="speed_camera"](around:500,$aroundPath);
+              nwr["highway"="speed_camera"](around:140,$aroundPath);
               nwr["enforcement"="maxspeed"](around:500,$aroundPath);
               nwr["enforcement"="traffic_signals"](around:500,$aroundPath);
               nwr["highway"="traffic_signals"](around:500,$aroundPath);
@@ -29,7 +29,10 @@ class OverpassRepository(private val api: OverpassApi) {
             );
             out center tags;
         """.trimIndent()
-        parseRadar(api.query(query)).distinctBy { it.id }
+        parseRadar(api.query(query)).distinctBy {
+            // Collapse node/way/relation duplicates at the same physical location.
+            "${it.kind}:${(it.coordinate.latitude * 10000).toInt()}:${(it.coordinate.longitude * 10000).toInt()}"
+        }
     }
 
     suspend fun nearbyPois(origin: Coordinate, category: PoiCategory, radiusMeters: Int = 3000): List<NearbyPoi> = withContext(Dispatchers.IO) {
@@ -74,8 +77,8 @@ class OverpassRepository(private val api: OverpassApi) {
         val enforcement = tags.stringTag("enforcement")
         val kind = when {
             highway == "speed_camera" || enforcement == "maxspeed" -> RadarKind.SPEED_CAMERA
-            highway == "red_light_camera" || enforcement == "traffic_signals" -> RadarKind.RED_LIGHT_CAMERA
-            highway == "traffic_signals" -> RadarKind.TRAFFIC_SIGNAL
+            highway == "red_light_camera" -> RadarKind.RED_LIGHT_CAMERA
+            highway == "traffic_signals" || enforcement == "traffic_signals" -> RadarKind.TRAFFIC_SIGNAL
             else -> return@mapNotNull null
         }
         RadarPoint(
