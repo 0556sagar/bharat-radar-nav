@@ -100,6 +100,9 @@ fun MainScreen(viewModel: NavigationViewModel) {
     var showReportDialog by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var hindiVoice by remember { mutableStateOf(false) }
+    var voiceGuidanceEnabled by remember {
+        mutableStateOf(context.getSharedPreferences("bharat-nav-settings", 0).getBoolean("voice_guidance_enabled", true))
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -110,16 +113,21 @@ fun MainScreen(viewModel: NavigationViewModel) {
         if (locationGranted) LocationNavigationService.start(context)
     }
 
+    LaunchedEffect(voiceGuidanceEnabled) {
+        speaker.setEnabled(voiceGuidanceEnabled)
+    }
+
     LaunchedEffect(ui.voiceEventToken) {
         ui.voiceMessage?.let { message ->
             if (ui.activeAlert != null) speaker.warningBeep()
             speaker.speak(message)
         }
     }
-    LaunchedEffect(ui.location?.speedKmh, ui.speedLimitKmh) {
-        val speed = ui.location?.speedKmh ?: 0.0
-        val limit = ui.speedLimitKmh
-        if (limit != null && speed > limit + 5.0) speaker.warningBeep()
+    val isOverSpeed = ui.speedLimitKmh?.let { (ui.location?.speedKmh ?: 0.0) > it + 5.0 } == true
+    var wasOverSpeed by remember { mutableStateOf(false) }
+    LaunchedEffect(isOverSpeed) {
+        if (isOverSpeed && !wasOverSpeed) speaker.warningBeep()
+        wasOverSpeed = isOverSpeed
     }
 
     Scaffold(contentWindowInsets = WindowInsets.navigationBars) { padding ->
@@ -152,7 +160,21 @@ fun MainScreen(viewModel: NavigationViewModel) {
                 SearchPanel(
                     ui = ui,
                     onQuery = viewModel::onSearchQueryChanged,
-                    onSelect = viewModel::chooseDestination,
+                    onSelect = { place ->
+                        viewModel.chooseDestination(place)
+                        if (ui.location == null) {
+                            val required = buildList {
+                                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            val missing = required.filter {
+                                ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                            }
+                            if (missing.isEmpty()) LocationNavigationService.start(context)
+                            else permissionLauncher.launch(missing.toTypedArray())
+                        }
+                    },
                     onRecent = viewModel::useRecentSearch,
                     onClear = { viewModel.onSearchQueryChanged("") }
                 )
@@ -222,6 +244,12 @@ fun MainScreen(viewModel: NavigationViewModel) {
                     onTheme = { showSettings = true },
                     onLocate = viewModel::toggleFollowLocation,
                     onReport = { showReportDialog = true },
+                    voiceEnabled = voiceGuidanceEnabled,
+                    onVoiceToggle = {
+                        voiceGuidanceEnabled = !voiceGuidanceEnabled
+                        context.getSharedPreferences("bharat-nav-settings", 0).edit()
+                            .putBoolean("voice_guidance_enabled", voiceGuidanceEnabled).apply()
+                    },
                     onStartTracking = {
                         val permissions = buildList {
                             add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -324,7 +352,13 @@ private fun SearchPanel(
                             Modifier.fillMaxWidth().clickable { onSelect(place) }.padding(horizontal = 8.dp, vertical = 7.dp)
                         ) {
                             Text(place.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(place.subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            val distanceLabel = place.distanceMeters.takeIf { it.isFinite() }?.let(::formatDistance)
+                            Text(
+                                listOfNotNull(place.subtitle.takeIf(String::isNotBlank), distanceLabel).joinToString(" · ").ifBlank { "Location details unavailable" },
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -384,6 +418,8 @@ private fun DashboardPanel(
     onTheme: () -> Unit,
     onLocate: () -> Unit,
     onReport: () -> Unit,
+    voiceEnabled: Boolean,
+    onVoiceToggle: () -> Unit,
     onStartTracking: () -> Unit
 ) {
     val overSpeed = ui.speedLimitKmh?.let { (ui.location?.speedKmh ?: 0.0) > it + 5 } == true
@@ -426,8 +462,12 @@ private fun DashboardPanel(
                         else -> "Live GPS and speed monitor"
                     },
                     color = if (overSpeed) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 10.sp
+                    fontSize = 10.sp,
+                    modifier = Modifier.weight(1f)
                 )
+                TextButton(onClick = onVoiceToggle) {
+                    Text(if (voiceEnabled) "Voice ON" else "Voice OFF", color = if (overSpeed) Color.White else MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+                }
                 Button(onClick = onStartTracking) {
                     Icon(Icons.Default.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
