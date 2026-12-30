@@ -30,7 +30,7 @@ class DefaultNavigationRepository(
             query = query.trim(),
             latitude = searchCenter.latitude,
             longitude = searchCenter.longitude,
-            limit = 20
+            limit = 30
         ).features.mapNotNull { feature ->
             val coordinates = feature.geometry?.coordinates ?: return@mapNotNull null
             if (coordinates.size < 2) return@mapNotNull null
@@ -49,16 +49,28 @@ class DefaultNavigationRepository(
                 coordinate = coordinate,
                 distanceMeters = near?.let { NavigationMath.distanceMeters(it, coordinate) } ?: Double.POSITIVE_INFINITY
             )
-        }.distinctBy { "${it.title.lowercase(Locale.ROOT)}:${it.coordinate.latitude}:${it.coordinate.longitude}" }
-            .sortedBy { it.distanceMeters }
+        }.distinctBy {
+            // Photon can return the same POI through multiple OSM object types.
+            // Round coordinates to roughly 10 m while preserving same-name places in different areas.
+            "${it.title.lowercase(Locale.ROOT)}:${(it.coordinate.latitude * 10000).toInt()}:${(it.coordinate.longitude * 10000).toInt()}"
+        }
+            .sortedWith(
+                compareBy<PlaceResult> { it.distanceMeters }
+                    .thenBy { it.title.lowercase(Locale.ROOT) }
+            )
+            .take(12)
     }
 
     override suspend fun route(origin: Coordinate, destination: Coordinate): RoutePlan = withContext(Dispatchers.IO) {
         require(origin.isValid() && destination.isValid()) { "Invalid route coordinates" }
         val path = "${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}"
-        val response = osrm.route(path)
+        val response = osrm.route(path, alternatives = true)
         require(response.code == "Ok" && response.routes.isNotEmpty()) { "No driving route was returned" }
-        val result = response.routes.first()
+        // Prefer the quickest valid driving alternative returned by OSRM.
+        val result = response.routes
+            .filter { it.distance > 0.0 && it.duration > 0.0 && it.geometry?.coordinates.orEmpty().size >= 2 }
+            .minByOrNull { it.duration }
+            ?: throw IllegalStateException("Routing service returned no usable route geometry")
         val points = result.geometry?.coordinates.orEmpty().mapNotNull { pair ->
             if (pair.size >= 2) Coordinate(pair[1], pair[0]) else null
         }
