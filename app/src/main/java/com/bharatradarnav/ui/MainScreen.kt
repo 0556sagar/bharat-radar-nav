@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.MyLocation
@@ -47,7 +46,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -123,20 +121,7 @@ fun MainScreen(viewModel: NavigationViewModel) {
         if (limit != null && speed > limit + 5.0) speaker.warningBeep()
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.navigationBars,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showReportDialog = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = Color.White
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Report road event")
-                Spacer(Modifier.width(6.dp))
-                Text("Report", modifier = Modifier.padding(end = 12.dp), fontWeight = FontWeight.Bold)
-            }
-        }
-    ) { padding ->
+    Scaffold(contentWindowInsets = WindowInsets.navigationBars) { padding ->
         Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
             MapLibreMapView(
                 location = ui.location,
@@ -235,6 +220,7 @@ fun MainScreen(viewModel: NavigationViewModel) {
                     ui = ui,
                     onTheme = { showSettings = true },
                     onLocate = viewModel::toggleFollowLocation,
+                    onReport = { showReportDialog = true },
                     onStartTracking = {
                         val permissions = buildList {
                             add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -396,6 +382,7 @@ private fun DashboardPanel(
     ui: NavigationUiState,
     onTheme: () -> Unit,
     onLocate: () -> Unit,
+    onReport: () -> Unit,
     onStartTracking: () -> Unit
 ) {
     val overSpeed = ui.speedLimitKmh?.let { (ui.location?.speedKmh ?: 0.0) > it + 5 } == true
@@ -413,6 +400,7 @@ private fun DashboardPanel(
                 }
                 IconButton(onClick = onLocate) { Icon(Icons.Default.MyLocation, contentDescription = "Follow GPS", tint = if (overSpeed) Color.White else MaterialTheme.colorScheme.primary) }
                 IconButton(onClick = onTheme) { Icon(Icons.Default.Tune, contentDescription = "Map settings", tint = if (overSpeed) Color.White else MaterialTheme.colorScheme.primary) }
+                IconButton(onClick = onReport) { Icon(Icons.Default.Add, contentDescription = "Report road event", tint = if (overSpeed) Color.White else MaterialTheme.colorScheme.primary) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
