@@ -184,7 +184,7 @@ fun MapLibreMapView(
             val camera = CameraPosition.Builder()
                 .target(LatLng(fix.coordinate.latitude, fix.coordinate.longitude))
                 .zoom(16.0)
-                .tilt(48.0)
+                .tilt(0.0)
                 .bearing(fix.bearingDegrees)
                 .build()
             readyMap.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 650)
