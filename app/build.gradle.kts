@@ -97,7 +97,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.gson)
 
-    implementation(libs.maplibre.android)
+    implementation("org.maplibre.gl:android-sdk-opengl:${libs.versions.maplibre.get()}")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
