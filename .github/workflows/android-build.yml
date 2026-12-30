@@ -1,11 +1,10 @@
-name: Bharat Radar Nav Android CI
+name: Bharat Radar Nav Android CI & Release
 
 on:
   push:
-    branches: [main, master]
-    tags: ['v*']
+    branches: [main]
   pull_request:
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,12 +16,14 @@ concurrency:
 
 jobs:
   build:
-    name: Test and build APK
+    name: Test, build and publish versioned APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -42,34 +43,65 @@ jobs:
       - name: Set up Gradle and cache
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Calculate next app version
+        id: version
+        shell: bash
+        run: |
+          git fetch --force --tags
+          latest="$(git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1)"
+          if [[ -z "$latest" ]]; then
+            version="1.0.0"
+          else
+            current="${latest#v}"
+            IFS='.' read -r major minor patch <<< "$current"
+            major="${major:-1}"
+            minor="${minor:-0}"
+            patch="${patch:-0}"
+            version="${major}.${minor}.$((patch + 1))"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Building Bharat Radar Nav $version"
+
       - name: Verify Gradle wrapper
         run: |
           chmod +x ./gradlew
           ./gradlew --version
 
       - name: Run unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: ./gradlew --no-daemon -PappVersionName="${{ steps.version.outputs.version }}" testDebugUnitTest
 
       - name: Run Android lint
-        run: ./gradlew --no-daemon lintDebug
+        run: ./gradlew --no-daemon -PappVersionName="${{ steps.version.outputs.version }}" lintDebug
 
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Build versioned APK
+        run: |
+          ./gradlew --no-daemon -PappVersionName="${{ steps.version.outputs.version }}" assembleDebug
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk"
 
-      - name: Upload debug APK
+      - name: Upload versioned APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Bharat-Radar-Nav-debug-${{ github.sha }}
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Bharat-Radar-Nav-${{ steps.version.outputs.version }}
+          path: dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish versioned GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          name: Bharat Radar Nav ${{ github.ref_name }}
-          generate_release_notes: true
-          files: app/build/outputs/apk/debug/app-debug.apk
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: main
+          name: Bharat Radar Nav ${{ steps.version.outputs.version }}
+          body: |
+            ## Bharat Radar Nav ${{ steps.version.outputs.version }}
+
+            Install the APK attached below. This automated build is debug-signed and intended for testing.
+          draft: false
+          prerelease: false
+          make_latest: true
+          files: dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
