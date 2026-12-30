@@ -32,7 +32,8 @@ data class RoutePlan(
 data class PlaceResult(
     val title: String,
     val subtitle: String,
-    val coordinate: Coordinate
+    val coordinate: Coordinate,
+    val distanceMeters: Double = Double.POSITIVE_INFINITY
 ) {
     val displayName: String get() = listOf(title, subtitle).filter { it.isNotBlank() }.joinToString(", ")
 }
