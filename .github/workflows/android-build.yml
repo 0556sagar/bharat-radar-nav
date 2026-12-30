@@ -37,8 +37,7 @@ jobs:
           packages: platform-tools
 
       - name: Install SDK packages
-        run: |
-          sdkmanager --install "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
+        run: sdkmanager --install "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
 
       - name: Set up Gradle and cache
         uses: gradle/actions/setup-gradle@v4
@@ -75,13 +74,22 @@ jobs:
         run: ./gradlew --no-daemon -PappVersionName="${{ steps.version.outputs.version }}" lintDebug
 
       - name: Build versioned APK
+        shell: bash
         run: |
+          set -euo pipefail
           ./gradlew --no-daemon -PappVersionName="${{ steps.version.outputs.version }}" assembleDebug
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk"
+          apk="dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
           echo "Checking packaged native ABIs:"
-          unzip -Z1 "dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk" | grep '^lib/' | cut -d/ -f2 | sort -u | tee dist/native-abis.txt
-          grep -q '^armeabi-v7a
+          unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 { print $2 }' | sort -u | tee dist/native-abis.txt
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            if ! grep -Fxq "$abi" dist/native-abis.txt; then
+              echo "::error::APK is missing native libraries for $abi"
+              exit 1
+            fi
+          done
+          echo "All four requested ABIs are present."
 
       - name: Upload versioned APK artifact
         uses: actions/upload-artifact@v4
@@ -101,62 +109,8 @@ jobs:
           body: |
             ## Bharat Radar Nav ${{ steps.version.outputs.version }}
 
-            Install the APK attached below. This automated build is debug-signed and intended for testing.
-          draft: false
-          prerelease: false
-          make_latest: true
-          files: dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
- dist/native-abis.txt || { echo "Missing 32-bit ARM native libraries"; exit 1; }
-          grep -q '^arm64-v8a
-
-      - name: Upload versioned APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Bharat-Radar-Nav-${{ steps.version.outputs.version }}
-          path: dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Publish GitHub Release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          target_commitish: main
-          name: Bharat Radar Nav ${{ steps.version.outputs.version }}
-          body: |
-            ## Bharat Radar Nav ${{ steps.version.outputs.version }}
-
-            Install the APK attached below. This automated build is debug-signed and intended for testing.
-          draft: false
-          prerelease: false
-          make_latest: true
-          files: dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
- dist/native-abis.txt || { echo "Missing 64-bit ARM native libraries"; exit 1; }
-
-      - name: Upload versioned APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Bharat-Radar-Nav-${{ steps.version.outputs.version }}
-          path: dist/Bharat-Radar-Nav-${{ steps.version.outputs.version }}.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Publish GitHub Release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          target_commitish: main
-          name: Bharat Radar Nav ${{ steps.version.outputs.version }}
-          body: |
-            ## Bharat Radar Nav ${{ steps.version.outputs.version }}
-
-            Install the APK attached below. This automated build is debug-signed and intended for testing.
+            Automated debug-signed testing build. CI verifies unit tests, lint, APK packaging and all four native ABI folders.
+            Runtime compatibility still requires testing on physical devices.
           draft: false
           prerelease: false
           make_latest: true
