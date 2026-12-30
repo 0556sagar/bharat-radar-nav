@@ -197,7 +197,7 @@ class NavigationViewModel(
                     lastAnnouncedThreshold = Int.MAX_VALUE
                     mutableState.value = mutableState.value.copy(
                         route = route,
-                        followLocation = true,
+                        followLocation = !mutableState.value.isNavigationActive,
                         isRouting = false,
                         remainingDistanceMeters = route.distanceMeters,
                         remainingSeconds = route.durationSeconds,
