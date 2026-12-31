@@ -3,7 +3,6 @@ package com.bharatradarnav.data.repository
 import com.bharatradarnav.core.model.Coordinate
 import com.bharatradarnav.core.model.RoadReport
 import com.bharatradarnav.core.model.ReportType
-import com.bharatradarnav.data.local.RoadReportDao
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
@@ -15,7 +14,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.suspendCancellableCoroutine
-import java.util.concurrent.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -143,11 +141,11 @@ private suspend fun com.google.android.gms.tasks.Task<Void>.awaitResult() {
     }
 }
 
-private suspend fun <T> com.google.android.gms.tasks.Task<T>.awaitResult(): com.google.android.gms.tasks.Task<T> =
+private suspend fun <T> com.google.android.gms.tasks.Task<T>.awaitResult(): T =
     suspendCancellableCoroutine { continuation ->
         addOnCompleteListener { task ->
             if (!continuation.isActive) return@addOnCompleteListener
-            if (task.isSuccessful) continuation.resume(task)
+            if (task.isSuccessful) continuation.resume(task.result)
             else continuation.resumeWithException(
                 task.exception ?: IllegalStateException("Firebase request failed")
             )
