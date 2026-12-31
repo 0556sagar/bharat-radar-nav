@@ -80,7 +80,7 @@ class OverpassRepository(private val apis: List<OverpassApi>) {
 
     suspend fun speedLimitNear(origin: Coordinate): Int? = withContext(Dispatchers.IO) {
         val query = """[out:json][timeout:12];way[\"maxspeed\"](around:250,${origin.latitude},${origin.longitude});out center tags;"""
-        parseElements(api.query(query)).mapNotNull { element ->
+        parseElements(queryWithFallback(query)).mapNotNull { element ->
             val tags = element.getAsJsonObject("tags") ?: return@mapNotNull null
             val maxspeed = tags.get("maxspeed")?.asString ?: return@mapNotNull null
             val point = elementCoordinate(element) ?: return@mapNotNull null
