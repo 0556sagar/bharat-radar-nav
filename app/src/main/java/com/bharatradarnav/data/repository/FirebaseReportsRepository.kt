@@ -60,15 +60,14 @@ class FirebaseReportsRepository(
     override suspend fun create(type: ReportType, coordinate: Coordinate): RoadReport {
         val report = local.create(type, coordinate)
         runCatching {
-            val uid = requireUser()
+            requireUser()
+            // Only the road hazard itself is shared. No account, device, or contributor ID is stored.
             reportsRef.child(report.id).setValue(
                 mapOf(
                     "type" to report.type.name,
                     "latitude" to report.coordinate.latitude,
                     "longitude" to report.coordinate.longitude,
-                    "createdAt" to report.createdAt,
-                    "active" to true,
-                    "createdBy" to uid
+                    "createdAt" to report.createdAt
                 )
             ).awaitResult()
         }
@@ -77,20 +76,13 @@ class FirebaseReportsRepository(
 
     override suspend fun stillThere(id: String) {
         local.stillThere(id)
-        runCatching {
-            val uid = requireUser()
-            reportsRef.child(id).child("confirmations").child(uid).setValue(true).awaitResult()
-        }
+        // Confirmations remain local; cloud records contain only hazard data.
     }
 
     override suspend fun cleared(id: String) {
         local.cleared(id)
-        runCatching {
-            val uid = requireUser()
-            val owner = reportsRef.child(id).child("createdBy").get().awaitResult()
-                .getValue(String::class.java)
-            if (owner == uid) reportsRef.child(id).child("active").setValue(false).awaitResult()
-        }
+        // Cloud records are immutable and automatically hidden after four hours.
+        // This avoids storing contributor IDs solely to support remote deletion.
     }
 
     private suspend fun requireUser(): String {
@@ -119,7 +111,7 @@ class FirebaseReportsRepository(
             type = type,
             coordinate = Coordinate(latitude, longitude),
             createdAt = createdAt,
-            confirmations = snapshot.child("confirmations").childrenCount.toInt(),
+            confirmations = 0,
             active = active
         )
     }
