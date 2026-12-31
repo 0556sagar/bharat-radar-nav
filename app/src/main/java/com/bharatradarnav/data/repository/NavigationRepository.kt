@@ -79,9 +79,9 @@ class DefaultNavigationRepository(
                     if (pair.size >= 2) Coordinate(pair[1], pair[0]) else null
                 }
                 if (points.size < 2) return@mapNotNull null
-                val steps = result.legs.flatMap { it.steps }.mapNotNull { step ->
-                    val location = step.maneuver?.location ?: return@mapNotNull null
-                    if (location.size < 2) return@mapNotNull null
+                val steps = result.legs.flatMap { it.steps }.mapNotNull stepLoop@{ step ->
+                    val location = step.maneuver?.location ?: return@stepLoop null
+                    if (location.size < 2) return@stepLoop null
                     val name = step.name.trim()
                     val instruction = buildInstruction(
                         step.maneuver.type,
