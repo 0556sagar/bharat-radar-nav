@@ -228,7 +228,6 @@ fun MainScreen(viewModel: NavigationViewModel) {
                         }
                     },
                     onRecent = viewModel::useRecentSearch,
-                    onClearOrigin = viewModel::useMyLocationAsOrigin,
                     onClearDestination = { viewModel.onSearchQueryChanged("") },
                     onSwap = viewModel::swapLocations
                 )
@@ -540,7 +539,6 @@ private fun RoutePlannerPanel(
     onDestinationQuery: (String) -> Unit,
     onDestinationSelect: (com.bharatradarnav.core.model.PlaceResult) -> Unit,
     onRecent: (String) -> Unit,
-    onClearOrigin: () -> Unit,
     onClearDestination: () -> Unit,
     onSwap: () -> Unit
 ) {
@@ -629,9 +627,9 @@ private fun RoutePlannerPanel(
                 keyboardActions = KeyboardActions(onSearch = { })
             )
             PlaceSuggestionList(
-                title = if (ui.location != null) "DESTINATIONS · NEAREST FIRST" else "DESTINATION RESULTS",
+                title = if (ui.origin != null || ui.location != null) "DESTINATIONS · NEAREST FIRST" else "DESTINATION RESULTS",
                 places = ui.suggestions,
-                currentLocation = ui.location?.coordinate,
+                currentLocation = ui.origin?.coordinate ?: ui.location?.coordinate,
                 onSelect = onDestinationSelect
             )
             if (ui.searchQuery.isBlank() && ui.suggestions.isEmpty() && ui.recentSearches.isNotEmpty()) {
