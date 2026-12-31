@@ -27,7 +27,7 @@ class AppContainer(context: Context) {
         nominatim = network.nominatim
     )
 
-    val overpassRepository = OverpassRepository(network.overpass)
+    val overpassRepository = OverpassRepository(network.overpassApis)
     val reportsRepository: ReportsRepository = LocalReportsRepository(database.roadReportDao())
     val recentSearchStore = RecentSearchStore(appContext)
 }
