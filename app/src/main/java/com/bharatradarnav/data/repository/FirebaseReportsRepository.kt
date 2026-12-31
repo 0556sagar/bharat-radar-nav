@@ -129,18 +129,6 @@ class FirebaseReportsRepository(
     }
 }
 
-private suspend fun com.google.android.gms.tasks.Task<Void>.awaitResult() {
-    suspendCancellableCoroutine { continuation ->
-        addOnCompleteListener { task ->
-            if (!continuation.isActive) return@addOnCompleteListener
-            if (task.isSuccessful) continuation.resume(Unit)
-            else continuation.resumeWithException(
-                task.exception ?: IllegalStateException("Firebase write failed")
-            )
-        }
-    }
-}
-
 private suspend fun <T> com.google.android.gms.tasks.Task<T>.awaitResult(): T =
     suspendCancellableCoroutine { continuation ->
         addOnCompleteListener { task ->
