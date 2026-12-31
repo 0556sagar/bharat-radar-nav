@@ -594,6 +594,12 @@ private fun RoutePlannerPanel(
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            } else {
+                AssistChip(
+                    onClick = onUseMyLocation,
+                    label = { Text("Use my location") },
+                    leadingIcon = { Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                )
             }
             PlaceSuggestionList(
                 title = "START LOCATIONS",
