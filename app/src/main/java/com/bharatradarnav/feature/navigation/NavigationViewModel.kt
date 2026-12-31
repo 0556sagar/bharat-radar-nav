@@ -345,7 +345,9 @@ class NavigationViewModel(
             remainingSeconds = selected.durationSeconds,
             nextStep = selected.steps.firstOrNull(),
             nextStepDistanceMeters = selected.steps.firstOrNull()?.let {
-                state.location?.let { fix -> NavigationMath.distanceMeters(fix.coordinate, it.coordinate) }
+                (state.routeOriginCoordinate ?: state.location?.coordinate)?.let { start ->
+                    NavigationMath.distanceMeters(start, it.coordinate)
+                }
             } ?: 0.0,
             activeAlert = null,
             followLocation = !state.isNavigationActive
@@ -384,8 +386,8 @@ class NavigationViewModel(
         if (route != null && old.isNavigationActive) updateNextTurn(fix, route.steps)
         updateProximityAlert(fix)
 
-        if (route == null && old.destination != null && !old.isRouting) {
-            calculateRoute(fix.coordinate, old.destination)
+        if (route == null && old.destination != null && !old.isRouting && old.originQuery.isBlank()) {
+            calculateRoute(old.origin?.coordinate ?: fix.coordinate, old.destination)
         }
 
         val now = System.currentTimeMillis()
@@ -417,7 +419,8 @@ class NavigationViewModel(
             val offRouteDistance = NavigationMath.distanceToPolyline(fix.coordinate, route.coordinates)
             if (offRouteDistance > 65.0) {
                 lastOffRouteRecalculationAt = now
-                calculateRoute(old.origin?.coordinate ?: fix.coordinate, old.destination)
+                // Once guidance is active, rerouting always starts from the live GPS fix.
+                calculateRoute(fix.coordinate, old.destination)
             }
         }
     }
