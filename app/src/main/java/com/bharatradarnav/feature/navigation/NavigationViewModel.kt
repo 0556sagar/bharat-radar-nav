@@ -403,7 +403,7 @@ class NavigationViewModel(
         val report = nearest.reportId?.let { reportId -> state.reports.firstOrNull { it.id == reportId } }
         val message = when {
             label.contains("police", ignoreCase = true) -> "Warning! Police checking ahead in ${distance.roundToInt()} meters"
-            label.contains("speed", ignoreCase = true) -> "Warning! Speed camera ahead in ${distance.roundToInt()} meters"
+            label.contains("speed camera", ignoreCase = true) -> "Warning! Speed camera ahead in ${distance.roundToInt()} meters"
             label.contains("red-light", ignoreCase = true) -> "Warning! Red-light camera ahead in ${distance.roundToInt()} meters"
             label.contains("breaker", ignoreCase = true) -> "Caution! Speed breaker ahead in ${distance.roundToInt()} meters"
             label.contains("pothole", ignoreCase = true) -> "Caution! Pothole reported ahead in ${distance.roundToInt()} meters"
@@ -430,7 +430,7 @@ class NavigationViewModel(
         if (lastAlertId != id || threshold < lastAlertThreshold) {
             val speech = when {
                 label.contains("police", ignoreCase = true) -> "Warning! Police checking ahead in $threshold meters"
-                label.contains("speed", ignoreCase = true) -> "Warning! Speed camera ahead in $threshold meters"
+                label.contains("speed camera", ignoreCase = true) -> "Warning! Speed camera ahead in $threshold meters"
                 label.contains("red-light", ignoreCase = true) -> "Warning! Red-light camera ahead in $threshold meters"
                 label.contains("breaker", ignoreCase = true) -> "Caution! Speed breaker ahead in $threshold meters"
                 label.contains("pothole", ignoreCase = true) -> "Caution! Pothole reported ahead in $threshold meters"
