@@ -236,10 +236,17 @@ class NavigationViewModel(
     }
 
     fun onSearchQueryChanged(query: String) {
-        mutableState.value = mutableState.value.copy(
+        val current = mutableState.value
+        val keepsSelectedDestination = current.destination?.displayName == query
+        mutableState.value = current.copy(
             searchQuery = query,
+            destination = current.destination.takeIf { keepsSelectedDestination },
+            route = current.route.takeIf { keepsSelectedDestination },
+            routeOptions = if (keepsSelectedDestination) current.routeOptions else emptyList(),
+            routeOriginCoordinate = if (keepsSelectedDestination) current.routeOriginCoordinate else null,
+            isRouting = if (keepsSelectedDestination) current.isRouting else false,
             errorMessage = null,
-            suggestions = if (query.length < 3) emptyList() else mutableState.value.suggestions
+            suggestions = if (query.length < 3) emptyList() else current.suggestions
         )
         searchJob?.cancel()
         if (query.trim().length < 3) {
