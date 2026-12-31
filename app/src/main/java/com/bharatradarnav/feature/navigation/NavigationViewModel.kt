@@ -366,8 +366,13 @@ class NavigationViewModel(
             return difference <= 105.0 && routeCorridorOk
         }
         val candidates = buildList {
-            state.radarPoints.filter { it.kind == RadarKind.SPEED_CAMERA || it.kind == RadarKind.RED_LIGHT_CAMERA }
-                .forEach { point ->
+            state.radarPoints.filter {
+                it.kind in setOf(
+                    RadarKind.SPEED_CAMERA, RadarKind.RED_LIGHT_CAMERA,
+                    RadarKind.SPEED_BUMP, RadarKind.POTHOLE, RadarKind.ROADWORK,
+                    RadarKind.RAILWAY_CROSSING, RadarKind.ROAD_CLOSED
+                )
+            }.forEach { point ->
                     val distance = NavigationMath.distanceMeters(fix.coordinate, point.coordinate)
                     if (distance <= 500.0 && isAhead(point.coordinate)) {
                         add(AlertCandidate(point.id, distance, point.label, point.coordinate))
@@ -400,6 +405,11 @@ class NavigationViewModel(
             label.contains("police", ignoreCase = true) -> "Warning! Police checking ahead in ${distance.roundToInt()} meters"
             label.contains("speed", ignoreCase = true) -> "Warning! Speed camera ahead in ${distance.roundToInt()} meters"
             label.contains("red-light", ignoreCase = true) -> "Warning! Red-light camera ahead in ${distance.roundToInt()} meters"
+            label.contains("breaker", ignoreCase = true) -> "Caution! Speed breaker ahead in ${distance.roundToInt()} meters"
+            label.contains("pothole", ignoreCase = true) -> "Caution! Pothole reported ahead in ${distance.roundToInt()} meters"
+            label.contains("roadwork", ignoreCase = true) -> "Caution! Roadwork ahead in ${distance.roundToInt()} meters"
+            label.contains("railway", ignoreCase = true) -> "Caution! Railway crossing ahead in ${distance.roundToInt()} meters"
+            label.contains("closure", ignoreCase = true) -> "Caution! Road closure reported ahead in ${distance.roundToInt()} meters"
             else -> "Warning! Road alert ahead in ${distance.roundToInt()} meters"
         }
         mutableState.value = state.copy(
@@ -422,6 +432,11 @@ class NavigationViewModel(
                 label.contains("police", ignoreCase = true) -> "Warning! Police checking ahead in $threshold meters"
                 label.contains("speed", ignoreCase = true) -> "Warning! Speed camera ahead in $threshold meters"
                 label.contains("red-light", ignoreCase = true) -> "Warning! Red-light camera ahead in $threshold meters"
+                label.contains("breaker", ignoreCase = true) -> "Caution! Speed breaker ahead in $threshold meters"
+                label.contains("pothole", ignoreCase = true) -> "Caution! Pothole reported ahead in $threshold meters"
+                label.contains("roadwork", ignoreCase = true) -> "Caution! Roadwork ahead in $threshold meters"
+                label.contains("railway", ignoreCase = true) -> "Caution! Railway crossing ahead in $threshold meters"
+                label.contains("closure", ignoreCase = true) -> "Caution! Road closure reported ahead in $threshold meters"
                 else -> "Warning! Road alert ahead in $threshold meters"
             }
             val fresh = mutableState.value
