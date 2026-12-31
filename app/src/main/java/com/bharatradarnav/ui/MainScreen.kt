@@ -553,7 +553,7 @@ private fun PoiChipRow(onSelect: (PoiCategory) -> Unit, selected: PoiCategory?) 
         PoiCategory.entries.forEach { category ->
             AssistChip(
                 onClick = { onSelect(category) },
-                label = { Text("${category.icon} ${category.title}") },
+                label = { Text("${if (selected == category) "✓ " else ""}${category.icon} ${category.title}") },
                 leadingIcon = null
             )
         }
