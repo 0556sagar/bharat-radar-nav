@@ -24,10 +24,10 @@ No Google Maps SDK, Mapbox SDK, paid map provider, or API key is used.
 The app includes an optional Firebase Realtime Database backend using Firebase's no-cost Spark plan. It does not require a payment method for Spark services. This is a free quota, not unlimited hosting or a guaranteed uptime service. Current Realtime Database Spark quotas include 1 GB stored data, 10 GB/month downloaded data and 100 simultaneous connections. If a quota is reached, cloud requests may be throttled or denied until reset. Do not switch the project to Blaze if you want to keep the backend strictly free.
 
 1. Open https://console.firebase.google.com/ and create a project.
-2. Add an Android app with package name `com.bharatradarnav`.
-3. Download `google-services.json` and place it at `app/google-services.json`. This file is ignored by Git; do not commit it.
-4. In Firebase Authentication > Sign-in method, enable **Anonymous** sign-in.
-5. In Build > Realtime Database, create a database near your users. Select **Locked mode**.
+2. In Build > Realtime Database, create a database near your users. Select **Locked mode** and finish database creation first.
+3. Add an Android app with package name `com.bharatradarnav`.
+4. Download `google-services.json` after the database exists, then place it at `app/google-services.json`. This file is ignored by Git; do not commit it.
+5. In Firebase Authentication > Sign-in method, enable **Anonymous** sign-in.
 6. In Realtime Database > Rules, import `firebase/database.rules.json` and publish.
 7. Build the app again. The Google Services plugin is applied only when `app/google-services.json` exists. Without it, the app continues using Room local reports.
 
