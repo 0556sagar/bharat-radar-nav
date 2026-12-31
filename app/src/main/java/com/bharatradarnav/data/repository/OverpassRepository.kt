@@ -19,7 +19,9 @@ class OverpassRepository(private val apis: List<OverpassApi>) {
         for (api in apis) {
             try {
                 return api.query(query)
-            } catch (error: Throwable) {
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 lastError = error
             }
         }
@@ -45,7 +47,7 @@ class OverpassRepository(private val apis: List<OverpassApi>) {
             );
             out center tags;
         """.trimIndent()
-        parseRadar(api.query(query)).distinctBy {
+        parseRadar(queryWithFallback(query)).distinctBy {
             // Collapse node/way/relation duplicates at the same physical location.
             "${it.kind}:${(it.coordinate.latitude * 10000).toInt()}:${(it.coordinate.longitude * 10000).toInt()}"
         }
@@ -62,7 +64,7 @@ class OverpassRepository(private val apis: List<OverpassApi>) {
             PoiCategory.PARKING -> "nwr[\"amenity\"=\"parking\"]"
         }
         val query = """[out:json][timeout:20];($filter(around:$radiusMeters,${origin.latitude},${origin.longitude}););out center tags;"""
-        parseElements(api.query(query)).mapNotNull { element ->
+        parseElements(queryWithFallback(query)).mapNotNull { element ->
             val point = elementCoordinate(element) ?: return@mapNotNull null
             val tags = element.getAsJsonObject("tags")
             val name = tags?.get("name")?.asString?.takeIf(String::isNotBlank) ?: category.title
