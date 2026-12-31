@@ -108,7 +108,12 @@ fun MainScreen(viewModel: NavigationViewModel) {
     var showRadarLayer by remember { mutableStateOf(true) }
     var showReportsLayer by remember { mutableStateOf(true) }
     var showPoiLayer by remember { mutableStateOf(true) }
-    var hindiVoice by remember { mutableStateOf(false) }
+    var hindiVoice by remember {
+        mutableStateOf(context.getSharedPreferences("bharat-nav-settings", 0).getBoolean("voice_hindi", false))
+    }
+    var vibrationAlertsEnabled by remember {
+        mutableStateOf(context.getSharedPreferences("bharat-nav-settings", 0).getBoolean("vibration_alerts_enabled", true))
+    }
     var voiceGuidanceEnabled by remember {
         mutableStateOf(context.getSharedPreferences("bharat-nav-settings", 0).getBoolean("voice_guidance_enabled", true))
     }
@@ -130,10 +135,19 @@ fun MainScreen(viewModel: NavigationViewModel) {
     LaunchedEffect(voiceGuidanceEnabled) {
         speaker.setEnabled(voiceGuidanceEnabled)
     }
+    LaunchedEffect(hindiVoice) {
+        speaker.setLanguage(if (hindiVoice) "hi" else "en")
+    }
 
     LaunchedEffect(ui.voiceEventToken) {
         ui.voiceMessage?.let { message ->
-            if (ui.activeAlert != null) speaker.warningBeep()
+            if (ui.activeAlert != null) {
+                speaker.warningBeep()
+                if (vibrationAlertsEnabled) {
+                    val vibrator = context.getSystemService(android.os.Vibrator::class.java)
+                    vibrator?.vibrate(android.os.VibrationEffect.createOneShot(220L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                }
+            }
             speaker.speak(message)
         }
     }
@@ -376,9 +390,23 @@ fun MainScreen(viewModel: NavigationViewModel) {
                     }
                     Text("Voice language", fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip(onClick = { hindiVoice = false; speaker.setLanguage("en") }, label = { Text("English (India)") })
-                        AssistChip(onClick = { hindiVoice = true; speaker.setLanguage("hi") }, label = { Text("हिन्दी") })
+                        AssistChip(onClick = {
+                            hindiVoice = false
+                            context.getSharedPreferences("bharat-nav-settings", 0).edit().putBoolean("voice_hindi", false).apply()
+                        }, label = { Text("English (India)") })
+                        AssistChip(onClick = {
+                            hindiVoice = true
+                            context.getSharedPreferences("bharat-nav-settings", 0).edit().putBoolean("voice_hindi", true).apply()
+                        }, label = { Text("हिन्दी") })
                     }
+                    AssistChip(
+                        onClick = {
+                            vibrationAlertsEnabled = !vibrationAlertsEnabled
+                            context.getSharedPreferences("bharat-nav-settings", 0).edit()
+                                .putBoolean("vibration_alerts_enabled", vibrationAlertsEnabled).apply()
+                        },
+                        label = { Text(if (vibrationAlertsEnabled) "Vibration alerts: ON" else "Vibration alerts: OFF") }
+                    )
                     Text("Offline voice availability depends on language data installed on Android.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
