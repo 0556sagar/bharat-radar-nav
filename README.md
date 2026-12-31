@@ -12,9 +12,10 @@ This repository is the first end-to-end implementation baseline. It contains a l
 - Routing: OSRM public demo endpoint.
 - Place search: Photon.
 - Reverse geocoding: Nominatim, with a descriptive User-Agent and throttled lookups.
-- Road data: Overpass API.
-- Voice: Android TextToSpeech; offline speech is available only when a compatible local language voice is installed.
-- Reports: Room on-device storage. `CrowdReportSync` is the optional future cloud boundary; no Firebase project or credentials are bundled. Reports are not shared between devices in this version.
+- Road data: OpenStreetMap via Overpass API, with automatic fallback across three public Overpass instances. Route lookups include mapped speed/red-light cameras, speed breakers, potholes, roadworks, railway crossings and road closures where those objects are mapped.
+- Voice: Android TextToSpeech; offline speech is available only when a compatible local language voice is installed. Radar and mapped-hazard alerts use direction/proximity checks with configurable voice/vibration controls.
+- Reports: Room on-device storage. Reports are local to this phone; no Firebase/Supabase project or credentials are bundled, so reports are not yet shared between devices.
+- Trip tools: estimated fuel cost from user-entered mileage and fuel price, plus shareable destination/route/ETA links. Fuel cost is an estimate, not a live fuel-price feed.
 
 No Google Maps SDK, Mapbox SDK, paid map provider, or API key is used.
 
@@ -71,7 +72,11 @@ The workflow attaches `app-debug.apk` to the release. It is debug-signed and is 
 - Reports are saved on the device and expire from active display after four hours. They are not sent to other users.
 - A nearby camera in OSM is only as accurate as the underlying community map data. Police checks are user reports, not official live feeds.
 - Do not interact with the phone while driving. Make reports only when safely parked or with a passenger.
-- OSRM/Photon/Nominatim/Overpass/OpenFreeMap/OpenTopoMap public infrastructure can throttle or become unavailable. Respect service policies and use caching; a commercial rollout should use self-hosted infrastructure or a contracted provider.
+- OSRM/Photon/Nominatim/Overpass/OpenFreeMap/OpenTopoMap public infrastructure can throttle or become unavailable. Overpass has three configured endpoint fallbacks, but these are community servers with no uptime SLA. Respect service policies and use caching; a commercial rollout should use self-hosted infrastructure or a contracted provider.
+- This app does not currently have a reliable India-wide live traffic-flow feed. OSRM demo routing is not traffic-aware; route alternatives are based on road-network routing, not live congestion.
+- OSM camera and hazard coverage depends on community mapping completeness and verification. Treat these markers as informational only, not as an authoritative enforcement-camera database.
+- Cross-device community reporting requires a hosted backend (for example, a configured Firebase or Supabase project), authentication/abuse controls, retention rules and moderation. The current Room implementation deliberately keeps reports on-device rather than implying they are shared.
+- Mappls traffic/signal feeds and Waze/Google community traffic feeds are proprietary services; do not scrape their apps or reuse private feeds. A provider contract/API key would be required for those data products.
 - OSRM turn instructions do not guarantee lane-level data. This build shows maneuver direction, not verified lane assignment.
 - Speed-limit lookups use nearby OSM `maxspeed` tags. A missing or stale tag is not evidence that a road has no speed limit; always follow posted signs and local law.
 
