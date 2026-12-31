@@ -38,7 +38,7 @@ data class PlaceResult(
     val displayName: String get() = listOf(title, subtitle).filter { it.isNotBlank() }.joinToString(", ")
 }
 
-enum class RadarKind { SPEED_CAMERA, RED_LIGHT_CAMERA, POLICE_STATION, TRAFFIC_SIGNAL, SPEED_LIMIT }
+enum class RadarKind { SPEED_CAMERA, RED_LIGHT_CAMERA, POLICE_STATION, TRAFFIC_SIGNAL, SPEED_LIMIT, SPEED_BUMP, POTHOLE, ROADWORK, RAILWAY_CROSSING, ROAD_CLOSED }
 
 data class RadarPoint(
     val id: String,
