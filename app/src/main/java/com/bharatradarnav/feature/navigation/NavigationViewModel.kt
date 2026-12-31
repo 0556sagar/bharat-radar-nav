@@ -360,7 +360,10 @@ class NavigationViewModel(
                 kotlin.math.sin(lat1) * kotlin.math.cos(lat2) * kotlin.math.cos(dLon)
             val bearingToPoint = (Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0
             val difference = kotlin.math.abs(((bearingToPoint - fix.bearingDegrees + 540.0) % 360.0) - 180.0)
-            return difference <= 105.0
+            val routeCorridorOk = state.route?.let { activeRoute ->
+                NavigationMath.distanceToPolyline(point, activeRoute.coordinates) <= 120.0
+            } ?: true
+            return difference <= 105.0 && routeCorridorOk
         }
         val candidates = buildList {
             state.radarPoints.filter { it.kind == RadarKind.SPEED_CAMERA || it.kind == RadarKind.RED_LIGHT_CAMERA }
