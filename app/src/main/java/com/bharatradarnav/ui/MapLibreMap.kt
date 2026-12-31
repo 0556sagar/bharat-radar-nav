@@ -186,6 +186,7 @@ fun MapLibreMapView(
         val features = radarPoints.map {
             Feature.fromGeometry(Point.fromLngLat(it.coordinate.longitude, it.coordinate.latitude)).apply {
                 addStringProperty("label", it.label)
+                addStringProperty("kind", it.kind.name)
             }
         }
         style.getSourceAs<GeoJsonSource>(RADAR_SOURCE_ID)?.setGeoJson(FeatureCollection.fromFeatures(features.toTypedArray()))
