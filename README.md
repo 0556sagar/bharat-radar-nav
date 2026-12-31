@@ -14,10 +14,26 @@ This repository is the first end-to-end implementation baseline. It contains a l
 - Reverse geocoding: Nominatim, with a descriptive User-Agent and throttled lookups.
 - Road data: OpenStreetMap via Overpass API, with automatic fallback across three public Overpass instances. Route lookups include mapped speed/red-light cameras, speed breakers, potholes, roadworks, railway crossings and road closures where those objects are mapped.
 - Voice: Android TextToSpeech; offline speech is available only when a compatible local language voice is installed. Radar and mapped-hazard alerts use direction/proximity checks with configurable voice/vibration controls.
-- Reports: Room on-device storage. Reports are local to this phone; no Firebase/Supabase project or credentials are bundled, so reports are not yet shared between devices.
+- Reports: Room offline cache plus optional Firebase Realtime Database cloud sync. With Firebase configured, reports sync across devices in real time using anonymous Firebase Authentication. Without configuration the app remains local-only.
 - Trip tools: estimated fuel cost from user-entered mileage and fuel price, plus shareable destination/route/ETA links. Fuel cost is an estimate, not a live fuel-price feed.
 
 No Google Maps SDK, Mapbox SDK, paid map provider, or API key is used.
+
+## Free Firebase community backend setup
+
+The app includes an optional Firebase Realtime Database backend using Firebase's no-cost Spark plan. It does not require a payment method for Spark services. This is a free quota, not unlimited hosting or a guaranteed uptime service. Current Realtime Database Spark quotas include 1 GB stored data, 10 GB/month downloaded data and 100 simultaneous connections. If a quota is reached, cloud requests may be throttled or denied until reset. Do not switch the project to Blaze if you want to keep the backend strictly free.
+
+1. Open https://console.firebase.google.com/ and create a project.
+2. Add an Android app with package name `com.bharatradarnav`.
+3. Download `google-services.json` and place it at `app/google-services.json`. This file is ignored by Git; do not commit it.
+4. In Firebase Authentication > Sign-in method, enable **Anonymous** sign-in.
+5. In Build > Realtime Database, create a database near your users. Select **Locked mode**.
+6. In Realtime Database > Rules, import `firebase/database.rules.json` and publish.
+7. Build the app again. The Google Services plugin is applied only when `app/google-services.json` exists. Without it, the app continues using Room local reports.
+
+The Android Firebase config contains public project identifiers, not server credentials. Never put Firebase Admin SDK credentials or service-account JSON in the Android app.
+
+The app signs in anonymously, uploads reports, listens for recent shared reports, and lets the report creator clear their own report. Other signed-in users can confirm a report once per anonymous Firebase user. Room remains the offline cache. Anonymous sign-in is not strong identity verification; a public production launch still needs abuse monitoring and moderation.
 
 ## Requirements
 
@@ -69,13 +85,13 @@ The workflow attaches `app-debug.apk` to the release. It is debug-signed and is 
 ## Navigation and safety notes
 
 - Start GPS from the visible app screen and grant location permission. The foreground service displays a persistent notification while tracking.
-- Reports are saved on the device and expire from active display after four hours. They are not sent to other users.
+- Reports are saved locally and expire from active display after four hours. When Firebase is configured, active reports are also shared with other app users; otherwise they remain on-device.
 - A nearby camera in OSM is only as accurate as the underlying community map data. Police checks are user reports, not official live feeds.
 - Do not interact with the phone while driving. Make reports only when safely parked or with a passenger.
 - OSRM/Photon/Nominatim/Overpass/OpenFreeMap/OpenTopoMap public infrastructure can throttle or become unavailable. Overpass has three configured endpoint fallbacks, but these are community servers with no uptime SLA. Respect service policies and use caching; a commercial rollout should use self-hosted infrastructure or a contracted provider.
 - This app does not currently have a reliable India-wide live traffic-flow feed. OSRM demo routing is not traffic-aware; route alternatives are based on road-network routing, not live congestion.
 - OSM camera and hazard coverage depends on community mapping completeness and verification. Treat these markers as informational only, not as an authoritative enforcement-camera database.
-- Cross-device community reporting requires a hosted backend (for example, a configured Firebase or Supabase project), authentication/abuse controls, retention rules and moderation. The current Room implementation deliberately keeps reports on-device rather than implying they are shared.
+- Firebase cloud reports are optional and require the one-time console setup above. No Cloud Functions are used, to keep the implementation compatible with the Spark no-cost plan. Anonymous authentication reduces casual unauthenticated writes but is not strong identity verification.
 - Mappls traffic/signal feeds and Waze/Google community traffic feeds are proprietary services; do not scrape their apps or reuse private feeds. A provider contract/API key would be required for those data products.
 - OSRM turn instructions do not guarantee lane-level data. This build shows maneuver direction, not verified lane assignment.
 - Speed-limit lookups use nearby OSM `maxspeed` tags. A missing or stale tag is not evidence that a road has no speed limit; always follow posted signs and local law.
