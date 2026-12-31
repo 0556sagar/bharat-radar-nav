@@ -252,7 +252,7 @@ class NavigationViewModel(
             runCatching {
                 container.navigationRepository.searchPlaces(
                     query,
-                    mutableState.value.location?.coordinate
+                    mutableState.value.origin?.coordinate ?: mutableState.value.location?.coordinate
                 )
             }
                 .onSuccess { results ->
@@ -621,6 +621,12 @@ class NavigationViewModel(
         }
         val selectedOrigin = state.origin
         val currentFix = state.location
+        if (selectedOrigin != null && currentFix == null) {
+            mutableState.value = state.copy(
+                errorMessage = "Waiting for a GPS fix. Navigation can start when your current location is available."
+            )
+            return
+        }
         if (selectedOrigin != null && currentFix != null &&
             NavigationMath.distanceMeters(currentFix.coordinate, selectedOrigin.coordinate) > 500.0
         ) {
