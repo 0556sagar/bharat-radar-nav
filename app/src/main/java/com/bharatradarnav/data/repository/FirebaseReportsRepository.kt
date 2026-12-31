@@ -10,9 +10,11 @@ import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.Query
 import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -39,6 +41,16 @@ class FirebaseReportsRepository(
     }
 
     private fun observeRemote(): Flow<List<RoadReport>> = callbackFlow {
+        // Emit local-only data immediately while anonymous authentication is established.
+        trySend(emptyList())
+        try {
+            // Database rules require authentication for reads as well as writes.
+            requireUser()
+        } catch (error: Exception) {
+            close(error)
+            return@callbackFlow
+        }
+
         val query: Query = reportsRef.orderByChild("createdAt")
             .startAt((System.currentTimeMillis() - REPORT_LIFETIME_MILLIS).toDouble())
         val listener = object : ValueEventListener {
@@ -49,19 +61,24 @@ class FirebaseReportsRepository(
             }
 
             override fun onCancelled(error: DatabaseError) {
-                // Keep locally cached reports visible when the cloud is unavailable.
+                // Reconnect after temporary auth/network/rules failures; local reports remain visible.
                 trySend(emptyList())
+                close(error.toException())
             }
         }
         query.addValueEventListener(listener)
         awaitClose { query.removeEventListener(listener) }
+    }.retryWhen { _, attempt ->
+        // Retry with a capped delay so a temporary offline state can recover without a restart.
+        delay(minOf(30_000L, 1_000L * (attempt + 1L)))
+        true
     }
 
     override suspend fun create(type: ReportType, coordinate: Coordinate): RoadReport {
         val report = local.create(type, coordinate)
         runCatching {
             requireUser()
-            // Only the road hazard itself is shared. No account, device, or contributor ID is stored.
+            // Only the road hazard itself is shared. No account, device, or contributor ID is stored in the report.
             reportsRef.child(report.id).setValue(
                 mapOf(
                     "type" to report.type.name,
