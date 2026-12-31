@@ -36,6 +36,7 @@ data class NavigationUiState(
     val isTracking: Boolean = false,
     val isNavigationActive: Boolean = false,
     val route: RoutePlan? = null,
+    val routeOptions: List<RoutePlan> = emptyList(),
     val destination: PlaceResult? = null,
     val searchQuery: String = "",
     val suggestions: List<PlaceResult> = emptyList(),
@@ -190,13 +191,15 @@ class NavigationViewModel(
                 activeAlert = null,
                 errorMessage = null
             )
-            runCatching { container.navigationRepository.route(origin, destination.coordinate) }
-                .onSuccess { route ->
+            runCatching { container.navigationRepository.routeAlternatives(origin, destination.coordinate) }
+                .onSuccess { routes ->
+                    val route = routes.firstOrNull() ?: throw IllegalStateException("No usable route was returned")
                     nextStepIndex = 0
                     lastAnnouncedStepIndex = -1
                     lastAnnouncedThreshold = Int.MAX_VALUE
                     mutableState.value = mutableState.value.copy(
                         route = route,
+                        routeOptions = routes,
                         followLocation = !mutableState.value.isNavigationActive,
                         isRouting = false,
                         remainingDistanceMeters = route.distanceMeters,
@@ -214,6 +217,26 @@ class NavigationViewModel(
                     )
                 }
         }
+    }
+
+    fun selectRoute(index: Int) {
+        val state = mutableState.value
+        val selected = state.routeOptions.getOrNull(index) ?: return
+        nextStepIndex = 0
+        lastAnnouncedStepIndex = -1
+        lastAnnouncedThreshold = Int.MAX_VALUE
+        mutableState.value = state.copy(
+            route = selected,
+            remainingDistanceMeters = selected.distanceMeters,
+            remainingSeconds = selected.durationSeconds,
+            nextStep = selected.steps.firstOrNull(),
+            nextStepDistanceMeters = selected.steps.firstOrNull()?.let {
+                state.location?.let { fix -> NavigationMath.distanceMeters(fix.coordinate, it.coordinate) }
+            } ?: 0.0,
+            activeAlert = null,
+            followLocation = !state.isNavigationActive
+        )
+        loadRadar(selected.coordinates)
     }
 
     private fun loadRadar(route: List<Coordinate>) {
