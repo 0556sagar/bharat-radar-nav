@@ -15,6 +15,7 @@ import java.util.Locale
 interface NavigationRepository {
     suspend fun searchPlaces(query: String, near: Coordinate? = null): List<PlaceResult>
     suspend fun route(origin: Coordinate, destination: Coordinate): RoutePlan
+    suspend fun routeAlternatives(origin: Coordinate, destination: Coordinate): List<RoutePlan>
     suspend fun roadName(coordinate: Coordinate): String
 }
 
@@ -61,39 +62,45 @@ class DefaultNavigationRepository(
             .take(12)
     }
 
-    override suspend fun route(origin: Coordinate, destination: Coordinate): RoutePlan = withContext(Dispatchers.IO) {
+    override suspend fun route(origin: Coordinate, destination: Coordinate): RoutePlan =
+        routeAlternatives(origin, destination).first()
+
+    override suspend fun routeAlternatives(origin: Coordinate, destination: Coordinate): List<RoutePlan> = withContext(Dispatchers.IO) {
         require(origin.isValid() && destination.isValid()) { "Invalid route coordinates" }
         val path = "${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}"
         val response = osrm.route(path, alternatives = true)
         require(response.code == "Ok" && response.routes.isNotEmpty()) { "No driving route was returned" }
-        // Prefer the quickest valid driving alternative returned by OSRM.
-        val result = response.routes
+        val alternatives = response.routes
             .filter { it.distance > 0.0 && it.duration > 0.0 && it.geometry?.coordinates.orEmpty().size >= 2 }
-            .minByOrNull { it.duration }
-            ?: throw IllegalStateException("Routing service returned no usable route geometry")
-        val points = result.geometry?.coordinates.orEmpty().mapNotNull { pair ->
-            if (pair.size >= 2) Coordinate(pair[1], pair[0]) else null
-        }
-        require(points.size >= 2) { "The routing service returned incomplete route geometry" }
-        val steps = result.legs.flatMap { it.steps }.mapNotNull { step ->
-            val location = step.maneuver?.location ?: return@mapNotNull null
-            if (location.size < 2) return@mapNotNull null
-            val name = step.name.trim()
-            val instruction = buildInstruction(
-                step.maneuver.type,
-                step.maneuver.modifier,
-                step.maneuver.exit,
-                name
-            )
-            NavigationStep(
-                instruction = instruction,
-                distanceMeters = step.distance,
-                durationSeconds = step.duration,
-                coordinate = Coordinate(location[1], location[0]),
-                roadName = name
-            )
-        }
-        RoutePlan(points, result.distance, result.duration, steps)
+            .sortedBy { it.duration }
+            .take(3)
+            .mapNotNull { result ->
+                val points = result.geometry?.coordinates.orEmpty().mapNotNull { pair ->
+                    if (pair.size >= 2) Coordinate(pair[1], pair[0]) else null
+                }
+                if (points.size < 2) return@mapNotNull null
+                val steps = result.legs.flatMap { it.steps }.mapNotNull { step ->
+                    val location = step.maneuver?.location ?: return@mapNotNull null
+                    if (location.size < 2) return@mapNotNull null
+                    val name = step.name.trim()
+                    val instruction = buildInstruction(
+                        step.maneuver.type,
+                        step.maneuver.modifier,
+                        step.maneuver.exit,
+                        name
+                    )
+                    NavigationStep(
+                        instruction = instruction,
+                        distanceMeters = step.distance,
+                        durationSeconds = step.duration,
+                        coordinate = Coordinate(location[1], location[0]),
+                        roadName = name
+                    )
+                }
+                RoutePlan(points, result.distance, result.duration, steps)
+            }
+        require(alternatives.isNotEmpty()) { "The routing service returned no usable route geometry" }
+        alternatives
     }
 
     override suspend fun roadName(coordinate: Coordinate): String = withContext(Dispatchers.IO) {
