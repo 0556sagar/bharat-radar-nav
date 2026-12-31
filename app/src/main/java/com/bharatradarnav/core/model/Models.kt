@@ -55,7 +55,13 @@ enum class ReportType(val title: String, val icon: String, val alertable: Boolea
     ROADBLOCK("Roadblock", "🚧", true),
     ACCIDENT("Accident / Heavy traffic", "🚨", true),
     POTHOLE("Pothole", "🕳️", false),
-    SPEED_BREAKER("Speed breaker", "〰️", false)
+    SPEED_BREAKER("Speed breaker", "〰️", false),
+    TRAFFIC_JAM("Traffic jam", "🚗", true),
+    ROAD_CLOSED("Road closed", "⛔", true),
+    OBJECT_ON_ROAD("Object on road", "⚠️", true),
+    BAD_WEATHER("Bad weather", "🌧️", true),
+    SHARP_TURN("Sharp turn", "↪️", false),
+    ANIMAL_ON_ROAD("Animal on road", "🐄", true)
 }
 
 data class RoadReport(
@@ -72,7 +78,9 @@ enum class PoiCategory(val title: String, val icon: String, val overpassFilter: 
     FOOD("Food / Dhaba", "🍽️", "node[\"amenity\"~\"restaurant|fast_food|cafe\"]"),
     HOSPITAL("Hospital", "🏥", "node[\"amenity\"=\"hospital\"]"),
     TOLL("Toll", "🛣️", "node[\"barrier\"=\"toll_booth\"]"),
-    ATM("ATM", "🏧", "node[\"amenity\"=\"atm\"]")
+    ATM("ATM", "🏧", "node[\"amenity\"=\"atm\"]"),
+    EV_CHARGING("EV charging", "⚡", "node[\"amenity\"=\"charging_station\"]"),
+    PARKING("Parking", "🅿️", "node[\"amenity\"=\"parking\"]")
 }
 
 enum class MapTheme(val label: String) { DAY("Day"), NIGHT("Night"), TERRAIN("Terrain") }
