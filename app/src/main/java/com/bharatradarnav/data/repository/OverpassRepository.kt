@@ -42,6 +42,8 @@ class OverpassRepository(private val api: OverpassApi) {
             PoiCategory.HOSPITAL -> "nwr[\"amenity\"~\"hospital|clinic\"]"
             PoiCategory.TOLL -> "nwr[\"barrier\"=\"toll_booth\"]"
             PoiCategory.ATM -> "nwr[\"amenity\"=\"atm\"]"
+            PoiCategory.EV_CHARGING -> "nwr[\"amenity\"=\"charging_station\"]"
+            PoiCategory.PARKING -> "nwr[\"amenity\"=\"parking\"]"
         }
         val query = """[out:json][timeout:20];($filter(around:$radiusMeters,${origin.latitude},${origin.longitude}););out center tags;"""
         parseElements(api.query(query)).mapNotNull { element ->
