@@ -37,6 +37,11 @@ data class NavigationUiState(
     val isNavigationActive: Boolean = false,
     val route: RoutePlan? = null,
     val routeOptions: List<RoutePlan> = emptyList(),
+    val origin: PlaceResult? = null,
+    val originQuery: String = "",
+    val originSuggestions: List<PlaceResult> = emptyList(),
+    val isSearchingOrigin: Boolean = false,
+    val routeOriginCoordinate: Coordinate? = null,
     val destination: PlaceResult? = null,
     val searchQuery: String = "",
     val suggestions: List<PlaceResult> = emptyList(),
@@ -78,6 +83,7 @@ class NavigationViewModel(
     val uiState: StateFlow<NavigationUiState> = mutableState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var originSearchJob: Job? = null
     private var roadLookupJob: Job? = null
     private var speedLookupJob: Job? = null
     private var routeJob: Job? = null
@@ -125,6 +131,110 @@ class NavigationViewModel(
         }
     }
 
+    fun onOriginQueryChanged(query: String) {
+        mutableState.value = mutableState.value.copy(
+            originQuery = query,
+            origin = null,
+            originSuggestions = if (query.length < 3) emptyList() else mutableState.value.originSuggestions,
+            route = null,
+            routeOptions = emptyList(),
+            routeOriginCoordinate = null,
+            isRouting = false,
+            errorMessage = null
+        )
+        originSearchJob?.cancel()
+        if (query.trim().length < 3) {
+            mutableState.value = mutableState.value.copy(isSearchingOrigin = false)
+            return
+        }
+        originSearchJob = viewModelScope.launch {
+            delay(450L)
+            mutableState.value = mutableState.value.copy(isSearchingOrigin = true)
+            runCatching {
+                container.navigationRepository.searchPlaces(
+                    query,
+                    mutableState.value.location?.coordinate
+                )
+            }.onSuccess { results ->
+                mutableState.value = mutableState.value.copy(
+                    originSuggestions = results,
+                    isSearchingOrigin = false,
+                    errorMessage = if (results.isEmpty()) "No matching start locations found" else null
+                )
+            }.onFailure { error ->
+                mutableState.value = mutableState.value.copy(
+                    originSuggestions = emptyList(),
+                    isSearchingOrigin = false,
+                    errorMessage = friendlyError(error)
+                )
+            }
+        }
+    }
+
+    fun chooseOrigin(place: PlaceResult) {
+        originSearchJob?.cancel()
+        val state = mutableState.value
+        mutableState.value = state.copy(
+            origin = place,
+            originQuery = place.displayName,
+            originSuggestions = emptyList(),
+            isSearchingOrigin = false,
+            route = null,
+            routeOptions = emptyList(),
+            errorMessage = null
+        )
+        if (state.destination != null) calculateRoute(place.coordinate, state.destination)
+    }
+
+    fun useMyLocationAsOrigin() {
+        originSearchJob?.cancel()
+        val state = mutableState.value
+        mutableState.value = state.copy(
+            origin = null,
+            originQuery = "",
+            originSuggestions = emptyList(),
+            isSearchingOrigin = false,
+            route = null,
+            routeOptions = emptyList(),
+            routeOriginCoordinate = null,
+            errorMessage = null
+        )
+        val destination = state.destination
+        if (destination != null) {
+            val fix = state.location
+            if (fix == null) {
+                mutableState.value = mutableState.value.copy(
+                    errorMessage = "Waiting for GPS. Allow location access to use My location as the start."
+                )
+            } else {
+                calculateRoute(fix.coordinate, destination)
+            }
+        }
+    }
+
+    fun swapLocations() {
+        val state = mutableState.value
+        val oldDestination = state.destination ?: return
+        val oldOrigin = state.origin ?: state.location?.let { fix ->
+            PlaceResult("My location", state.currentRoad, fix.coordinate)
+        } ?: return
+        val newOrigin = oldDestination
+        val newDestination = oldOrigin
+        mutableState.value = state.copy(
+            origin = newOrigin,
+            originQuery = newOrigin.displayName,
+            originSuggestions = emptyList(),
+            destination = newDestination,
+            searchQuery = newDestination.displayName,
+            suggestions = emptyList(),
+            route = null,
+            routeOptions = emptyList(),
+            routeOriginCoordinate = null,
+            errorMessage = null
+        )
+        calculateRoute(newOrigin.coordinate, newDestination)
+    }
+
     fun onSearchQueryChanged(query: String) {
         mutableState.value = mutableState.value.copy(
             searchQuery = query,
@@ -166,7 +276,8 @@ class NavigationViewModel(
 
     fun chooseDestination(place: PlaceResult) {
         searchJob?.cancel()
-        mutableState.value = mutableState.value.copy(
+        val state = mutableState.value
+        mutableState.value = state.copy(
             searchQuery = place.displayName,
             suggestions = emptyList(),
             destination = place,
@@ -174,12 +285,14 @@ class NavigationViewModel(
             errorMessage = null
         )
         viewModelScope.launch { container.recentSearchStore.record(place.displayName) }
-        val fix = mutableState.value.location
-        if (fix == null) {
-            mutableState.value = mutableState.value.copy(errorMessage = "Waiting for GPS fix. Allow location and keep the app open briefly.")
+        val origin = state.origin?.coordinate ?: state.location?.coordinate
+        if (origin == null) {
+            mutableState.value = mutableState.value.copy(
+                errorMessage = "Waiting for GPS fix. Choose a start location or allow location access."
+            )
             return
         }
-        calculateRoute(fix.coordinate, place)
+        calculateRoute(origin, place)
     }
 
     fun calculateRoute(origin: Coordinate, destination: PlaceResult) {
@@ -187,6 +300,7 @@ class NavigationViewModel(
         routeJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
                 isRouting = true,
+                routeOriginCoordinate = origin,
                 radarPoints = emptyList(),
                 activeAlert = null,
                 errorMessage = null
@@ -303,7 +417,7 @@ class NavigationViewModel(
             val offRouteDistance = NavigationMath.distanceToPolyline(fix.coordinate, route.coordinates)
             if (offRouteDistance > 65.0) {
                 lastOffRouteRecalculationAt = now
-                calculateRoute(fix.coordinate, old.destination)
+                calculateRoute(old.origin?.coordinate ?: fix.coordinate, old.destination)
             }
         }
     }
@@ -500,6 +614,16 @@ class NavigationViewModel(
         val route = state.route
         if (route == null) {
             mutableState.value = state.copy(errorMessage = "Select a destination and wait for the route first.")
+            return
+        }
+        val selectedOrigin = state.origin
+        val currentFix = state.location
+        if (selectedOrigin != null && currentFix != null &&
+            NavigationMath.distanceMeters(currentFix.coordinate, selectedOrigin.coordinate) > 500.0
+        ) {
+            mutableState.value = state.copy(
+                errorMessage = "Your selected start is over 500 m from your GPS location. Choose My location to start turn-by-turn navigation."
+            )
             return
         }
         nextStepIndex = 0
