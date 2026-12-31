@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -116,6 +117,12 @@ fun MainScreen(viewModel: NavigationViewModel) {
     }
     var voiceGuidanceEnabled by remember {
         mutableStateOf(context.getSharedPreferences("bharat-nav-settings", 0).getBoolean("voice_guidance_enabled", true))
+    }
+    var fuelMileage by remember {
+        mutableStateOf(context.getSharedPreferences("bharat-nav-settings", 0).getFloat("fuel_mileage", 15f).toString())
+    }
+    var fuelPrice by remember {
+        mutableStateOf(context.getSharedPreferences("bharat-nav-settings", 0).getFloat("fuel_price", 105f).toString())
     }
     var startNavigationAfterPermission by remember { mutableStateOf(false) }
 
@@ -330,6 +337,25 @@ fun MainScreen(viewModel: NavigationViewModel) {
                             Toast.makeText(context, "Coordinates copied", Toast.LENGTH_SHORT).show()
                         }
                     },
+                    fuelEstimate = ui.route?.let { route ->
+                        val mileage = fuelMileage.toFloatOrNull()?.takeIf { it > 0f } ?: 15f
+                        val price = fuelPrice.toFloatOrNull()?.takeIf { it > 0f } ?: 105f
+                        "₹${((route.distanceMeters / 1000.0) / mileage * price).roundToInt()} · ${mileage.toInt()} km/L"
+                    },
+                    onShareRoute = {
+                        val destination = ui.destination
+                        val route = ui.route
+                        if (destination == null || route == null) {
+                            Toast.makeText(context, "Calculate a route first", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val link = "https://www.google.com/maps/dir/?api=1&destination=${destination.coordinate.latitude},${destination.coordinate.longitude}&travelmode=driving"
+                            val message = "Route to ${destination.displayName}\nDistance: ${formatDistance(route.distanceMeters)}\nEstimated time: ${(route.durationSeconds / 60.0).roundToInt()} min\nOpen route: $link"
+                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, message)
+                            }, "Share route"))
+                        }
+                    },
                     onStartTracking = {
                         val permissions = buildList {
                             add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -399,6 +425,30 @@ fun MainScreen(viewModel: NavigationViewModel) {
                             context.getSharedPreferences("bharat-nav-settings", 0).edit().putBoolean("voice_hindi", true).apply()
                         }, label = { Text("हिन्दी") })
                     }
+                    Text("Trip fuel estimate", fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = fuelMileage,
+                        onValueChange = {
+                            fuelMileage = it.filter { ch -> ch.isDigit() || ch == '.' }.take(5)
+                            context.getSharedPreferences("bharat-nav-settings", 0).edit()
+                                .putFloat("fuel_mileage", fuelMileage.toFloatOrNull() ?: 15f).apply()
+                        },
+                        label = { Text("Vehicle mileage (km/L)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    OutlinedTextField(
+                        value = fuelPrice,
+                        onValueChange = {
+                            fuelPrice = it.filter { ch -> ch.isDigit() || ch == '.' }.take(6)
+                            context.getSharedPreferences("bharat-nav-settings", 0).edit()
+                                .putFloat("fuel_price", fuelPrice.toFloatOrNull() ?: 105f).apply()
+                        },
+                        label = { Text("Fuel price (₹/L)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    Text("Fuel cost is an estimate based on your inputs, not live pump pricing.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     AssistChip(
                         onClick = {
                             vibrationAlertsEnabled = !vibrationAlertsEnabled
@@ -571,6 +621,8 @@ private fun DashboardPanel(
     onNavigationToggle: () -> Unit,
     onShareLocation: () -> Unit,
     onCopyCoordinates: () -> Unit,
+    fuelEstimate: String?,
+    onShareRoute: () -> Unit,
     onStartTracking: () -> Unit
 ) {
     val overSpeed = ui.speedLimitKmh?.let { (ui.location?.speedKmh ?: 0.0) > it + 5 } == true
@@ -607,6 +659,14 @@ private fun DashboardPanel(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onShareLocation, modifier = Modifier.weight(1f)) { Text("Share location", fontSize = 10.sp) }
                 OutlinedButton(onClick = onCopyCoordinates, modifier = Modifier.weight(1f)) { Text("Copy coordinates", fontSize = 10.sp) }
+            }
+            if (ui.route != null) {
+                OutlinedButton(onClick = onShareRoute, modifier = Modifier.fillMaxWidth()) {
+                    Text("Share route & ETA", fontSize = 11.sp)
+                }
+            }
+            fuelEstimate?.let {
+                Text("ESTIMATED FUEL COST  $it", color = if (overSpeed) Color(0xFFFFE0C2) else MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             Text(
                 when {
