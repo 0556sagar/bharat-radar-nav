@@ -2,11 +2,13 @@ package com.bharatradarnav.app
 
 import android.content.Context
 import androidx.room.Room
+import com.google.firebase.FirebaseApp
 import com.bharatradarnav.data.local.RecentSearchStore
 import com.bharatradarnav.data.local.ReportsDatabase
 import com.bharatradarnav.data.remote.NetworkModule
 import com.bharatradarnav.data.repository.DefaultNavigationRepository
 import com.bharatradarnav.data.repository.LocalReportsRepository
+import com.bharatradarnav.data.repository.FirebaseReportsRepository
 import com.bharatradarnav.data.repository.NavigationRepository
 import com.bharatradarnav.data.repository.OverpassRepository
 import com.bharatradarnav.data.repository.ReportsRepository
@@ -28,6 +30,12 @@ class AppContainer(context: Context) {
     )
 
     val overpassRepository = OverpassRepository(network.overpassApis)
-    val reportsRepository: ReportsRepository = LocalReportsRepository(database.roadReportDao())
+    private val localReportsRepository = LocalReportsRepository(database.roadReportDao())
+    val reportsRepository: ReportsRepository =
+        if (FirebaseApp.getApps(appContext).isNotEmpty()) {
+            FirebaseReportsRepository(localReportsRepository)
+        } else {
+            localReportsRepository
+        }
     val recentSearchStore = RecentSearchStore(appContext)
 }
