@@ -193,6 +193,14 @@ fun MainScreen(viewModel: NavigationViewModel) {
                     onClear = { viewModel.onSearchQueryChanged("") }
                 )
 
+                if (ui.routeOptions.size > 1) {
+                    RouteOptionsPanel(
+                        routes = ui.routeOptions,
+                        selectedIndex = ui.routeOptions.indexOf(ui.route).coerceAtLeast(0),
+                        onSelect = viewModel::selectRoute
+                    )
+                }
+
                 ui.nextStep?.let { step ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF123B75)),
@@ -377,6 +385,53 @@ fun MainScreen(viewModel: NavigationViewModel) {
             confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } }
         )
     }
+}
+
+@Composable
+private fun RouteOptionsPanel(
+    routes: List<com.bharatradarnav.core.model.RoutePlan>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    ElevatedCard(
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+        )
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Text("CHOOSE YOUR ROUTE", fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                routes.forEachIndexed { index, route ->
+                    AssistChip(
+                        onClick = { onSelect(index) },
+                        label = {
+                            Column {
+                                Text(
+                                    if (index == selectedIndex) "✓ Route ${index + 1}" else "Route ${index + 1}",
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "${formatDistance(route.distanceMeters)} · ${durationLabel(route.durationSeconds)}",
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun durationLabel(seconds: Double): String {
+    val minutes = (seconds / 60.0).roundToInt().coerceAtLeast(1)
+    val hours = minutes / 60
+    val remainder = minutes % 60
+    return if (hours > 0) "${hours}h ${remainder}m" else "${minutes} min"
 }
 
 @Composable
