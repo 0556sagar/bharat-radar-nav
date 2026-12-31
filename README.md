@@ -33,7 +33,7 @@ The app includes an optional Firebase Realtime Database backend using Firebase's
 
 The Android Firebase config contains public project identifiers, not server credentials. Never put Firebase Admin SDK credentials or service-account JSON in the Android app.
 
-The app signs in anonymously, uploads reports, listens for recent shared reports, and lets the report creator clear their own report. Other signed-in users can confirm a report once per anonymous Firebase user. Room remains the offline cache. Anonymous sign-in is not strong identity verification; a public production launch still needs abuse monitoring and moderation.
+The app uses anonymous Firebase Authentication only to gate database access. The cloud payload contains only hazard type, hazard coordinates and report timestamp. It does not upload names, phone numbers, email addresses, contacts, device IDs, advertising IDs, precise user live-location trails, or contributor/authentication UIDs. Firebase app configuration in `google-services.json` contains public project identifiers, not private keys; never package service-account JSON, Admin SDK credentials, database secrets or private API keys. Cloud reports are create-only and are hidden from the app after four hours; local confirmations/clear actions remain local. Room remains the offline cache. Anonymous authentication is not strong identity verification, and a public launch still needs abuse monitoring and moderation.
 
 ## Requirements
 
