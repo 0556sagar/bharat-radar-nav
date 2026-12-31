@@ -192,11 +192,12 @@ fun MainScreen(viewModel: NavigationViewModel) {
                 modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SearchPanel(
+                RoutePlannerPanel(
                     ui = ui,
-                    onQuery = viewModel::onSearchQueryChanged,
-                    onSelect = { place ->
-                        viewModel.chooseDestination(place)
+                    onOriginQuery = viewModel::onOriginQueryChanged,
+                    onOriginSelect = viewModel::chooseOrigin,
+                    onUseMyLocation = {
+                        viewModel.useMyLocationAsOrigin()
                         if (ui.location == null) {
                             val required = buildList {
                                 add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -210,8 +211,26 @@ fun MainScreen(viewModel: NavigationViewModel) {
                             else permissionLauncher.launch(missing.toTypedArray())
                         }
                     },
+                    onDestinationQuery = viewModel::onSearchQueryChanged,
+                    onDestinationSelect = { place ->
+                        viewModel.chooseDestination(place)
+                        if (ui.origin == null && ui.location == null) {
+                            val required = buildList {
+                                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            val missing = required.filter {
+                                ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                            }
+                            if (missing.isEmpty()) LocationNavigationService.start(context)
+                            else permissionLauncher.launch(missing.toTypedArray())
+                        }
+                    },
                     onRecent = viewModel::useRecentSearch,
-                    onClear = { viewModel.onSearchQueryChanged("") }
+                    onClearOrigin = viewModel::useMyLocationAsOrigin,
+                    onClearDestination = { viewModel.onSearchQueryChanged("") },
+                    onSwap = viewModel::swapLocations
                 )
 
                 if (ui.routeOptions.size > 1) {
@@ -513,58 +532,157 @@ private fun durationLabel(seconds: Double): String {
 }
 
 @Composable
-private fun SearchPanel(
+private fun RoutePlannerPanel(
     ui: NavigationUiState,
-    onQuery: (String) -> Unit,
-    onSelect: (com.bharatradarnav.core.model.PlaceResult) -> Unit,
+    onOriginQuery: (String) -> Unit,
+    onOriginSelect: (com.bharatradarnav.core.model.PlaceResult) -> Unit,
+    onUseMyLocation: () -> Unit,
+    onDestinationQuery: (String) -> Unit,
+    onDestinationSelect: (com.bharatradarnav.core.model.PlaceResult) -> Unit,
     onRecent: (String) -> Unit,
-    onClear: () -> Unit
+    onClearOrigin: () -> Unit,
+    onClearDestination: () -> Unit,
+    onSwap: () -> Unit
 ) {
-    ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f))) {
-        Column(Modifier.padding(8.dp)) {
+    ElevatedCard(
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+        )
+    ) {
+        Column(
+            Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("PLAN YOUR ROUTE", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary, letterSpacing = 1.sp)
+                TextButton(
+                    onClick = onSwap,
+                    enabled = ui.destination != null && (ui.origin != null || ui.location != null)
+                ) {
+                    Text("⇅  Swap")
+                }
+            }
+
             OutlinedTextField(
-                value = ui.searchQuery,
-                onValueChange = onQuery,
+                value = ui.originQuery,
+                onValueChange = onOriginQuery,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Search city, village, highway or place") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                label = { Text("From") },
+                placeholder = { Text("My location") },
+                leadingIcon = { Icon(Icons.Default.MyLocation, contentDescription = "Start location") },
                 trailingIcon = {
-                    if (ui.searchQuery.isNotEmpty()) IconButton(onClick = onClear) { Icon(Icons.Default.Close, contentDescription = "Clear") }
-                    else if (ui.isSearching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (ui.isSearchingOrigin) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        IconButton(onClick = onUseMyLocation) {
+                            Icon(Icons.Default.GpsFixed, contentDescription = "Use my location")
+                        }
+                    }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { })
             )
-            if (ui.suggestions.isNotEmpty()) {
+            if (ui.origin == null && ui.originQuery.isBlank()) {
                 Text(
-                    if (ui.location != null) "NEARBY RESULTS · CLOSEST FIRST" else "SEARCH RESULTS · ENABLE GPS FOR NEARBY FIRST",
-                    modifier = Modifier.padding(start = 8.dp, top = 6.dp),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    "Using current GPS location",
+                    modifier = Modifier.padding(start = 12.dp),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Column(Modifier.height(minOf(240.dp, (ui.suggestions.size * 58).dp)).verticalScroll(rememberScrollState())) {
-                    ui.suggestions.forEach { place ->
-                        Column(
-                            Modifier.fillMaxWidth().clickable { onSelect(place) }.padding(horizontal = 8.dp, vertical = 7.dp)
-                        ) {
-                            Text(place.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            val distanceLabel = place.distanceMeters.takeIf { it.isFinite() }?.let(::formatDistance)
-                            Text(
-                                listOfNotNull(place.subtitle.takeIf(String::isNotBlank), distanceLabel).joinToString(" · ").ifBlank { "Location details unavailable" },
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+            }
+            PlaceSuggestionList(
+                title = "START LOCATIONS",
+                places = ui.originSuggestions,
+                currentLocation = ui.location?.coordinate,
+                onSelect = onOriginSelect
+            )
+
+            OutlinedTextField(
+                value = ui.searchQuery,
+                onValueChange = onDestinationQuery,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("To") },
+                placeholder = { Text("Search destination, address or place") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Destination") },
+                trailingIcon = {
+                    if (ui.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = onClearDestination) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear destination")
                         }
+                    } else if (ui.isSearching) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     }
-                }
-            } else if (ui.searchQuery.isBlank() && ui.recentSearches.isNotEmpty()) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { })
+            )
+            PlaceSuggestionList(
+                title = if (ui.location != null) "DESTINATIONS · NEAREST FIRST" else "DESTINATION RESULTS",
+                places = ui.suggestions,
+                currentLocation = ui.location?.coordinate,
+                onSelect = onDestinationSelect
+            )
+            if (ui.searchQuery.isBlank() && ui.suggestions.isEmpty() && ui.recentSearches.isNotEmpty()) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     ui.recentSearches.take(4).forEach { recent ->
                         AssistChip(onClick = { onRecent(recent) }, label = { Text(recent, maxLines = 1) })
                     }
+                }
+            }
+            Text(
+                "Search any city, area, address, landmark or road",
+                modifier = Modifier.padding(start = 4.dp),
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaceSuggestionList(
+    title: String,
+    places: List<com.bharatradarnav.core.model.PlaceResult>,
+    currentLocation: com.bharatradarnav.core.model.Coordinate?,
+    onSelect: (com.bharatradarnav.core.model.PlaceResult) -> Unit
+) {
+    if (places.isEmpty()) return
+    Column {
+        Text(
+            title,
+            modifier = Modifier.padding(start = 8.dp, top = 3.dp, bottom = 2.dp),
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Column(
+            Modifier.height(minOf(190.dp, (places.size * 58).dp)).verticalScroll(rememberScrollState())
+        ) {
+            places.forEach { place ->
+                Column(
+                    Modifier.fillMaxWidth().clickable { onSelect(place) }
+                        .padding(horizontal = 8.dp, vertical = 7.dp)
+                ) {
+                    Text(place.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    val distance = currentLocation?.let {
+                        com.bharatradarnav.core.math.NavigationMath.distanceMeters(it, place.coordinate)
+                    }?.let(::formatDistance)
+                    Text(
+                        listOfNotNull(place.subtitle.takeIf(String::isNotBlank), distance)
+                            .joinToString(" · ").ifBlank { "Location details unavailable" },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
                 }
             }
         }
