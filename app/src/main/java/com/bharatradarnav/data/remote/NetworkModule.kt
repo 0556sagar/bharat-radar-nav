@@ -36,5 +36,11 @@ class NetworkModule(cacheDirectory: File) {
     val osrm: OsrmApi = create("https://router.project-osrm.org/", OsrmApi::class.java)
     val photon: PhotonApi = create("https://photon.komoot.io/", PhotonApi::class.java)
     val nominatim: NominatimApi = create("https://nominatim.openstreetmap.org/", NominatimApi::class.java)
-    val overpass: OverpassApi = create("https://overpass-api.de/", OverpassApi::class.java)
+    // Public Overpass instances are community infrastructure and can be busy.
+    // Keep interchangeable endpoints so the repository can fail over without an app update.
+    val overpassApis: List<OverpassApi> = listOf(
+        "https://overpass-api.de/",
+        "https://overpass.kumi.systems/",
+        "https://overpass.nchc.org.tw/"
+    ).map { endpoint -> create(endpoint, OverpassApi::class.java) }
 }
