@@ -26,6 +26,11 @@ class OverpassRepository(private val api: OverpassApi) {
               nwr["enforcement"="traffic_signals"](around:140,$aroundPath);
               nwr["highway"="traffic_signals"](around:140,$aroundPath);
               nwr["highway"="red_light_camera"](around:140,$aroundPath);
+              nwr["traffic_calming"~"bump|hump|table"](around:140,$aroundPath);
+              nwr["hazard"="pothole"](around:140,$aroundPath);
+              nwr["highway"="construction"](around:140,$aroundPath);
+              nwr["railway"="level_crossing"](around:140,$aroundPath);
+              nwr["barrier"="road_block"](around:140,$aroundPath);
             );
             out center tags;
         """.trimIndent()
@@ -81,6 +86,11 @@ class OverpassRepository(private val api: OverpassApi) {
             highway == "speed_camera" || enforcement == "maxspeed" -> RadarKind.SPEED_CAMERA
             highway == "red_light_camera" -> RadarKind.RED_LIGHT_CAMERA
             highway == "traffic_signals" || enforcement == "traffic_signals" -> RadarKind.TRAFFIC_SIGNAL
+            tags.stringTag("traffic_calming") in setOf("bump", "hump", "table") -> RadarKind.SPEED_BUMP
+            tags.stringTag("hazard") == "pothole" -> RadarKind.POTHOLE
+            highway == "construction" -> RadarKind.ROADWORK
+            tags.stringTag("railway") == "level_crossing" -> RadarKind.RAILWAY_CROSSING
+            tags.stringTag("barrier") == "road_block" -> RadarKind.ROAD_CLOSED
             else -> return@mapNotNull null
         }
         RadarPoint(
@@ -91,6 +101,11 @@ class OverpassRepository(private val api: OverpassApi) {
                 RadarKind.SPEED_CAMERA -> "Speed camera"
                 RadarKind.RED_LIGHT_CAMERA -> "Red-light camera"
                 RadarKind.TRAFFIC_SIGNAL -> "Traffic signal"
+                RadarKind.SPEED_BUMP -> "Speed breaker"
+                RadarKind.POTHOLE -> "Pothole"
+                RadarKind.ROADWORK -> "Roadwork"
+                RadarKind.RAILWAY_CROSSING -> "Railway crossing"
+                RadarKind.ROAD_CLOSED -> "Road closure"
                 else -> "Road alert"
             }
         )
