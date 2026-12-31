@@ -13,7 +13,18 @@ import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.min
 
-class OverpassRepository(private val api: OverpassApi) {
+class OverpassRepository(private val apis: List<OverpassApi>) {
+    private suspend fun queryWithFallback(query: String): JsonObject {
+        var lastError: Throwable? = null
+        for (api in apis) {
+            try {
+                return api.query(query)
+            } catch (error: Throwable) {
+                lastError = error
+            }
+        }
+        throw lastError ?: IllegalStateException("No Overpass data endpoint is configured")
+    }
     suspend fun radarAlongRoute(route: List<Coordinate>): List<RadarPoint> = withContext(Dispatchers.IO) {
         if (route.isEmpty()) return@withContext emptyList()
         val sampled = sample(route, 90)
