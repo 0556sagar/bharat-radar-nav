@@ -186,6 +186,34 @@ class NavigationViewModel(
         if (state.destination != null) calculateRoute(place.coordinate, state.destination)
     }
 
+    fun chooseManualOrigin(coordinate: Coordinate) {
+        if (!coordinate.isValid()) {
+            mutableState.value = mutableState.value.copy(errorMessage = "Invalid start coordinates.")
+            return
+        }
+        chooseOrigin(
+            PlaceResult(
+                title = "Pinned start",
+                subtitle = "%.6f, %.6f".format(Locale.US, coordinate.latitude, coordinate.longitude),
+                coordinate = coordinate
+            )
+        )
+    }
+
+    fun chooseManualDestination(coordinate: Coordinate) {
+        if (!coordinate.isValid()) {
+            mutableState.value = mutableState.value.copy(errorMessage = "Invalid destination coordinates.")
+            return
+        }
+        chooseDestination(
+            PlaceResult(
+                title = "Pinned destination",
+                subtitle = "%.6f, %.6f".format(Locale.US, coordinate.latitude, coordinate.longitude),
+                coordinate = coordinate
+            )
+        )
+    }
+
     fun useMyLocationAsOrigin() {
         originSearchJob?.cancel()
         val state = mutableState.value

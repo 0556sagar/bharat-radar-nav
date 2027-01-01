@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bharatradarnav.core.model.Coordinate
 import com.bharatradarnav.core.model.MapTheme
 import com.bharatradarnav.core.model.PoiCategory
 import com.bharatradarnav.core.model.ReportType
@@ -105,6 +106,10 @@ fun MainScreen(viewModel: NavigationViewModel) {
         onDispose { speaker.close() }
     }
     var showReportDialog by remember { mutableStateOf(false) }
+    var showCoordinateDialog by remember { mutableStateOf(false) }
+    var coordinateText by remember { mutableStateOf("") }
+    var coordinateTarget by remember { mutableStateOf(MapPickTarget.DESTINATION) }
+    var mapPickTarget by remember { mutableStateOf<MapPickTarget?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showRadarLayer by remember { mutableStateOf(true) }
     var showReportsLayer by remember { mutableStateOf(true) }
@@ -185,7 +190,18 @@ fun MainScreen(viewModel: NavigationViewModel) {
                 } else emptyList()),
                 mapTheme = ui.mapTheme,
                 followLocation = ui.followLocation,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                onMapLongPress = { coordinate ->
+                    val target = mapPickTarget
+                    if (target == null) {
+                        Toast.makeText(context, "Choose Pick start or Pick destination first", Toast.LENGTH_SHORT).show()
+                    } else {
+                        if (target == MapPickTarget.ORIGIN) viewModel.chooseManualOrigin(coordinate)
+                        else viewModel.chooseManualDestination(coordinate)
+                        mapPickTarget = null
+                        Toast.makeText(context, "${if (target == MapPickTarget.ORIGIN) "Start" else "Destination"} pin selected", Toast.LENGTH_SHORT).show()
+                    }
+                }
             )
 
             Column(
@@ -231,6 +247,24 @@ fun MainScreen(viewModel: NavigationViewModel) {
                     onClearDestination = { viewModel.onSearchQueryChanged("") },
                     onSwap = viewModel::swapLocations
                 )
+
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AssistChip(
+                        onClick = { mapPickTarget = MapPickTarget.ORIGIN },
+                        label = { Text(if (mapPickTarget == MapPickTarget.ORIGIN) "Long-press map: start" else "Pick start on map") }
+                    )
+                    AssistChip(
+                        onClick = { mapPickTarget = MapPickTarget.DESTINATION },
+                        label = { Text(if (mapPickTarget == MapPickTarget.DESTINATION) "Long-press map: destination" else "Pick destination on map") }
+                    )
+                    AssistChip(
+                        onClick = { showCoordinateDialog = true },
+                        label = { Text("Enter coordinates") }
+                    )
+                }
 
                 if (ui.routeOptions.size > 1) {
                     RouteOptionsPanel(
@@ -394,6 +428,48 @@ fun MainScreen(viewModel: NavigationViewModel) {
                 )
             }
         }
+    }
+
+    if (showCoordinateDialog) {
+        AlertDialog(
+            onDismissRequest = { showCoordinateDialog = false },
+            title = { Text("Set location by coordinates") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Enter latitude and longitude separated by a comma. Example: 26.9124, 75.7873", fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AssistChip(onClick = { coordinateTarget = MapPickTarget.ORIGIN }, label = { Text(if (coordinateTarget == MapPickTarget.ORIGIN) "✓ Start" else "Start") })
+                        AssistChip(onClick = { coordinateTarget = MapPickTarget.DESTINATION }, label = { Text(if (coordinateTarget == MapPickTarget.DESTINATION) "✓ Destination" else "Destination") })
+                    }
+                    OutlinedTextField(
+                        value = coordinateText,
+                        onValueChange = { coordinateText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Latitude, longitude") },
+                        placeholder = { Text("26.9124, 75.7873") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parts = coordinateText.split(",", ";").map(String::trim)
+                    val latitude = parts.getOrNull(0)?.toDoubleOrNull()
+                    val longitude = parts.getOrNull(1)?.toDoubleOrNull()
+                    val point = if (latitude != null && longitude != null) Coordinate(latitude, longitude) else null
+                    if (point == null || !point.isValid()) {
+                        Toast.makeText(context, "Enter valid coordinates (latitude -90..90, longitude -180..180)", Toast.LENGTH_LONG).show()
+                    } else {
+                        if (coordinateTarget == MapPickTarget.ORIGIN) viewModel.chooseManualOrigin(point)
+                        else viewModel.chooseManualDestination(point)
+                        showCoordinateDialog = false
+                        coordinateText = ""
+                    }
+                }) { Text("Set location") }
+            },
+            dismissButton = { TextButton(onClick = { showCoordinateDialog = false }) { Text("Cancel") } }
+        )
     }
 
     if (showReportDialog) {
@@ -851,3 +927,5 @@ private fun directionSymbol(instruction: String): String = when {
     instruction.contains("roundabout", true) -> "⟳"
     else -> "⬆"
 }
+
+private enum class MapPickTarget { ORIGIN, DESTINATION }

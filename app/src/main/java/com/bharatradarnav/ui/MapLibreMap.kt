@@ -61,7 +61,8 @@ fun MapLibreMapView(
     nearbyPois: List<NearbyPoi>,
     mapTheme: MapTheme,
     followLocation: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMapLongPress: (com.bharatradarnav.core.model.Coordinate) -> Unit
 ) {
     val context = LocalContext.current
     val mapView = remember(context) {
@@ -108,6 +109,10 @@ fun MapLibreMapView(
                 readyMap.uiSettings.isCompassEnabled = true
                 readyMap.uiSettings.isLogoEnabled = true
                 readyMap.uiSettings.isAttributionEnabled = true
+                readyMap.addOnMapLongClickListener { point ->
+                    onMapLongPress(com.bharatradarnav.core.model.Coordinate(point.latitude, point.longitude))
+                    true
+                }
                 readyMap.cameraPosition = CameraPosition.Builder()
                     .target(LatLng(22.0, 78.0))
                     .zoom(4.5)
